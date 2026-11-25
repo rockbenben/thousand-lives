@@ -171,15 +171,15 @@ const PICKED: Record<string, Pick> = {
   grok: { group: 'international', label: 'xAI Grok' },
   cohere: { group: 'international' },
   openrouter: { group: 'aggregator', label: 'OpenRouter（聚合）' },
-  // 上游 2026-09 把 key 从 opencode 改成 opencodeZen（同一账号下有 Zen 余额按量 /
-  // Go 订阅两条产品线，光写 opencode 读不出是哪条）。不跟改的话下面那条守卫会直接
-  // 抛错，整个启动就挂了。
+  // 上游 2026-09 把 key 从 opencode 改成 opencodeZen（同一账号下有余额按量 / Go 订阅
+  // 两条产品线，光写 opencode 读不出是哪条）。不跟改的话下面那条守卫会直接
+  // 抛错，整个启动就挂了。产品名 2026-11 由 Zen 改成 Console（显示名走目录 label，
+  // 已跟着改），key 不动 —— 它是按服务商分存 API key 的存档键。
   opencodeZen: { group: 'aggregator' },
   tokenhub: { group: 'china', label: 'TokenHub（腾讯）' },
   groq: { group: 'aggregator' },
   cerebras: { group: 'aggregator' },
   siliconflow: { group: 'aggregator', label: '硅基流动 SiliconFlow' },
-  atlascloud: { group: 'aggregator' },
   nvidia: { group: 'aggregator', label: 'Nvidia NIM' },
   // 订阅套餐端点 —— 目录标了 hidden（默认选择器不显示，官方文档称非 AI 编程工具 /
   // 允许范围之外使用套餐端点可能被判定滥用而封停账号 / 订阅），由高级开关放出。
