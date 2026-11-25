@@ -1,5 +1,5 @@
 import { cssVars } from '../utils/cssVars'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { applyChoice, resolveCustomAction, effectiveCeiling } from '../engine/state'
 import { bandOf } from '../engine/bands'
 import { isKeyMoment } from '../engine/keymoment'
@@ -24,6 +24,12 @@ const CUSTOM_ACTION_MAX = 200
 // 开关，免得点了没反应；iPhone 走「添加到主屏幕」即可（manifest 已是 display: standalone）
 const CAN_FULLSCREEN = typeof document !== 'undefined' && !!document.documentElement.requestFullscreen
 
+const motionPreference = typeof window === 'undefined' ? undefined : window.matchMedia('(prefers-reduced-motion: reduce)')
+const subscribeToMotion = (onChange: () => void) => {
+  motionPreference?.addEventListener('change', onChange)
+  return () => motionPreference?.removeEventListener('change', onChange)
+}
+
 export function Play({
   session,
   onUpdate,
@@ -34,6 +40,7 @@ export function Play({
   onQuit: () => void
 }) {
   const { scenario, state, pendingTurn, pendingAction } = session
+  const reduceMotion = useSyncExternalStore(subscribeToMotion, () => motionPreference?.matches ?? false)
   // 回合来源：本地事件池或 AI 在线生成。Play 只依赖来源的能力声明（流式 / 自由行动 / 随机），
   // 不再到处判断 mode === 'local'。换一种来源只需实现新的 TurnSource。
   const source = useMemo(
@@ -54,7 +61,9 @@ export function Play({
   const [customText, setCustomText] = useState('')
   const [auto, setAuto] = useState(false)
   const [showMemoir, setShowMemoir] = useState(false)
+  const [showShare, setShowShare] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const menuButton = useRef<HTMLButtonElement>(null)
   // 沉浸：地址栏 + 底部导航栏在手机上吃掉近 1/5 的屏，而对局页是定高布局（不滚动），
   // 那两条栏永远不会自动收起。做成显式开关而非自动进入——阅读类页面强行全屏会夺走
   // 返回/地址栏，读者点选项点得又频繁，误触代价太大。
@@ -69,11 +78,10 @@ export function Play({
   const [lightbox, setLightbox] = useState<string | null>(null)
   // 正文是否已落定：决定「画卷书页」节奏中选项何时淡入（打字机写完 / 流式收尾后才现）
   const [proseDone, setProseDone] = useState(false)
-  const busyRef = useRef(false)
   const autoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // 玩家退出后组件卸载，迟到的 AI 响应不能再写回 session，否则会复活已清除的存档
+  // 存档提示的计时器可能在卸载后才到期。
   const aliveRef = useRef(true)
-  // 卸载时真正中断在途请求，停止消耗额度（而非仅丢弃响应）
+  // 请求令牌在卸载时立即失效，避免迟到的 AI 响应复活已清除的存档。
   const abortRef = useRef<AbortController | null>(null)
   // 本回合正文是否已通过流式过程展示过：是则不再走打字机动画（仅存档恢复时用打字机）
   const streamedRef = useRef(false)
@@ -85,9 +93,9 @@ export function Play({
     aliveRef.current = true
     return () => {
       aliveRef.current = false
-      abortRef.current?.abort()
-      // 复位 busy，使（StrictMode 的）重挂载或退出后重进能重新发起请求，不被上一次的在途标志卡死
-      busyRef.current = false
+      const request = abortRef.current
+      abortRef.current = null
+      request?.abort()
     }
   }, [])
 
@@ -111,8 +119,7 @@ export function Play({
   // 流式来源（AI）显示「落笔中」并接收逐字回调、可中断；非流式来源（本地）即时产出、不显示加载态，
   // 交由打字机动画呈现。两者统一走同一套在途/中断/落盘逻辑。
   const runTurn = async () => {
-    if (busyRef.current) return
-    busyRef.current = true
+    if (abortRef.current) return
     const ac = new AbortController()
     abortRef.current = ac
     const resolvingAction = pendingAction
@@ -130,7 +137,7 @@ export function Play({
         sceneNarrative: scene?.narrative,
         onStream: source.streaming
           ? (v) => {
-              if (aliveRef.current) setStreamText(v)
+              if (abortRef.current === ac) setStreamText(v)
             }
           : undefined,
         signal: ac.signal,
@@ -147,14 +154,14 @@ export function Play({
       }
     } catch (e) {
       // 主动中断（退出/卸载）不是错误，不提示
-      if (aliveRef.current && abortRef.current === ac && !isAbortError(e)) {
+      if (abortRef.current === ac && !isAbortError(e)) {
         setError(friendlyError(e))
       }
     } finally {
       // 只有"当前请求"管理共享标志，避免被取代的旧请求误清正在进行的新请求状态
       if (abortRef.current === ac) {
-        busyRef.current = false
-        if (aliveRef.current && source.streaming) {
+        abortRef.current = null
+        if (source.streaming) {
           setLoading(false)
           setStreamText('')
         }
@@ -183,7 +190,7 @@ export function Play({
   // 滚动日志到底部；打字机/流式逐字增高时持续跟随
   const scrollLogBottom = useCallback((smooth = false) => {
     const el = logRef.current
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth && !motionPreference?.matches ? 'smooth' : 'auto' })
   }, [])
 
   // 仅在正文增长（新回合 / 流式逐字 / 加载态切换）时跟随到底部；
@@ -203,8 +210,9 @@ export function Play({
       clearTimeout(autoTimer.current)
       autoTimer.current = null
     }
-    // 托管自动落子；任一浮层（留影/看图）打开时暂停，避免回合在玩家阅读时被悄然推进
-    if (!auto || !pendingTurn || loading || pendingAction || state.ended || showMemoir || lightbox) return
+    // 等正文读完；菜单、自由行动输入和浮层打开时暂停，避免玩家操作中被推进。
+    if (!auto || !pendingTurn || loading || pendingAction || state.ended || showMemoir ||
+        showShare || lightbox || menuOpen || customOpen || peek || (!streamedRef.current && !proseDone && !reduceMotion)) return
     const n = pendingTurn.choices.length
     const rec = pendingTurn.recommend
     const idx = typeof rec === 'number' && rec >= 0 && rec < n ? rec : Math.floor(Math.random() * n)
@@ -219,7 +227,7 @@ export function Play({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auto, pendingTurn, loading, pendingAction, state.ended, showMemoir, lightbox])
+  }, [auto, pendingTurn, loading, pendingAction, state.ended, showMemoir, showShare, lightbox, menuOpen, customOpen, peek, proseDone, reduceMotion])
 
   const pick = (idx: number) => {
     if (!pendingTurn || loading || pendingAction) return
@@ -233,6 +241,7 @@ export function Play({
     const act = customText.trim()
     if (!act || !pendingTurn || loading || pendingAction) return
     streamedRef.current = false
+    setAuto(false)
     setCustomOpen(false)
     setCustomText('')
     // 保留 pendingTurn 作为行动发生的场景，标记待结算（effect 会触发结算请求）
@@ -268,19 +277,19 @@ export function Play({
     downloadText(`千世书-${safeFilename(scenario.title)}-第${turnNo}${scenario.turnUnit}.json`, exportSaveString(session))
   }
 
-  // 分享当下：打开预览弹窗，所见即所得地复制/保存/分享此刻的命运卡
-  const [showShare, setShowShare] = useState(false)
-  // 窄屏下 ☰ 升成占七成屏的抽屉，外区点击是唯一出口；键盘用户补一条 Esc。
-  // 判据取自身状态而非查 DOM：弹窗被 useModalA11y 关掉时是同步卸载的，
-  // 轮到 window 上的这个监听时 [role=dialog] 已经不在树里了。
+  const closeMenu = () => {
+    menuButton.current?.focus()
+    setMenuOpen(false)
+  }
+
+  // 窄屏下 ☰ 升成占七成屏的抽屉，键盘也可以用 Esc 退出。
   useEffect(() => {
     if (!menuOpen) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || e.defaultPrevented) return
       if (showMemoir || showShare || lightbox) return
       setMenuOpen(false)
-      // 抽屉不是 dialog、不走 useModalA11y 的焦点回落，自己补上：关合后焦点回 ☰
-      document.querySelector<HTMLElement>('.play-menu-btn')?.focus()
+      menuButton.current?.focus()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -330,8 +339,8 @@ export function Play({
           <div className="play-menu">
           <button
             className={`play-menu-btn ${menuOpen ? 'open' : ''}`}
+            ref={menuButton}
             onClick={() => setMenuOpen((v) => !v)}
-            aria-haspopup="true"
             aria-expanded={menuOpen}
             aria-label="菜单"
             title="菜单"
@@ -340,28 +349,27 @@ export function Play({
           </button>
           {menuOpen && (
             <>
-              <div className="play-menu-backdrop" onClick={() => setMenuOpen(false)} />
-              <div className="play-menu-panel" role="menu">
+              <div className="play-menu-backdrop" onClick={closeMenu} />
+              <div className="play-menu-panel" role="group" aria-label="对局操作">
                 <button
                   className={`play-menu-item ${auto ? 'on' : ''}`}
-                  role="menuitem"
-                  onClick={() => setAuto((v) => !v)}
+                  onClick={() => { setAuto((v) => !v); closeMenu() }}
                   title="开启后由 AI 替你自动抉择、推进剧情"
                 >
                   <span>{auto ? '停止托管' : '交由 AI 托管'}</span>
                   <span className="play-menu-glyph">{auto ? '⏸' : '▶'}</span>
                 </button>
-                <button className="play-menu-item" role="menuitem" onClick={() => { setShowMemoir(true); setMenuOpen(false) }}>
+                <button className="play-menu-item" onClick={() => { closeMenu(); setShowMemoir(true) }}>
                   <span>命途留影</span><span className="play-menu-glyph">☰</span>
                 </button>
-                <button className="play-menu-item" role="menuitem" onClick={() => { setShowShare(true); setMenuOpen(false) }}>
+                <button className="play-menu-item" onClick={() => { closeMenu(); setShowShare(true) }}>
                   <span>分享此刻</span><span className="play-menu-glyph">⤴</span>
                 </button>
                 <div className="play-menu-sep" />
-                <button className="play-menu-item" role="menuitem" onClick={saveSlot}>
+                <button className="play-menu-item" onClick={saveSlot}>
                   <span>{saved ? '已存入命书阁' : '存档'}</span><span className="play-menu-glyph">{saved ? '✓' : '⌑'}</span>
                 </button>
-                <button className="play-menu-item" role="menuitem" onClick={() => { exportSave(); setMenuOpen(false) }}>
+                <button className="play-menu-item" onClick={() => { exportSave(); closeMenu() }}>
                   <span>导出存档</span><span className="play-menu-glyph">↧</span>
                 </button>
                 <div className="play-menu-sep" />
@@ -372,12 +380,11 @@ export function Play({
                 {CAN_FULLSCREEN && (
                   <button
                     className={`play-menu-item ${fullscreen ? 'on' : ''}`}
-                    role="menuitem"
                     onClick={() => {
                       // 必须在这一下点击的同步栈里发起，异步之后调会被浏览器拒
                       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
                       else void document.documentElement.requestFullscreen().catch(() => {})
-                      setMenuOpen(false)
+                      closeMenu()
                     }}
                     title="隐去地址栏与导航栏，整屏读卷"
                   >
@@ -388,7 +395,6 @@ export function Play({
                 <div className="play-menu-sep" />
                 <button
                   className="play-menu-item danger"
-                  role="menuitem"
                   onClick={requestQuit}
                   title="退出当前这局，回到卷首（未存档的进度将舍弃）"
                 >
@@ -516,7 +522,7 @@ export function Play({
                 <span className="caret">▍</span>
               </p>
             ) : pendingTurn ? (
-              streamedRef.current ? (
+              streamedRef.current || reduceMotion ? (
                 <p className="narrative">{pendingTurn.narrative}</p>
               ) : (
                 <Typewriter
@@ -545,13 +551,13 @@ export function Play({
           </div>
 
         </div>
-      {pendingTurn && !loading && !pendingAction && (streamedRef.current || proseDone) && (
+      {pendingTurn && !loading && !pendingAction && (streamedRef.current || proseDone || reduceMotion) && (
         <div className={`choices ${keyMoment ? 'key-moment' : ''}`}>
           {auto && <p className="auto-hint">托管中 · AI 正替你的角色做出抉择，点任意选项或菜单里的「停止托管 ⏸」可随时接管</p>}
           {pendingTurn.choices.map((c, i) => {
             const isRec = auto && pendingTurn.recommend === i
             return (
-              <button key={i} className={`choice ${isRec ? 'recommended' : ''}`} onClick={() => pick(i)}>
+              <button key={i} className={`choice ${isRec ? 'recommended' : ''}`} onClick={() => { setAuto(false); pick(i) }}>
                 <span className="choice-text">{isRec ? '➤ ' : ''}{c.text}</span>
               </button>
             )

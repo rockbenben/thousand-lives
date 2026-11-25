@@ -22,10 +22,12 @@ export function Setup({
   const [testResult, setTestResult] = useState('')
   // 每次配置变更/发起测试都自增；在途测试结算时若已变更则丢弃其结果，避免旧配置的”连接成功/失败”覆盖当前
   const testSeq = useRef(0)
+  const testAbort = useRef<AbortController | null>(null)
   // AI 配置（受控 + 改即存 + key 跟服务商走）；任一字段变更即让旧的连接测试结果失效
   const cfg = useAIConfig(() => {
     setTestResult('')
     testSeq.current++
+    testAbort.current?.abort()
   })
   const savedConfig = loadConfig() // 仅用于下方「模式默认」判断（已配过 Key 则默认 AI）
 
@@ -38,7 +40,6 @@ export function Setup({
   const [testing, setTesting] = useState(false)
   // 卸载（如测试中点「返回」）或发起新测试时中断在途请求，停止消耗额度、不在卸载后 setState
   const aliveRef = useRef(true)
-  const testAbort = useRef<AbortController | null>(null)
   useEffect(() => {
     aliveRef.current = true
     return () => {
@@ -142,7 +143,7 @@ export function Setup({
           <button onClick={testConnection} disabled={!ready || testing}>
             {testing ? '测试中…' : '测试连接'}
           </button>
-          {testResult && <span className="test-result">{testResult}</span>}
+          <span className="test-result" role="status">{testResult}</span>
         </div>
       </section>
       )}

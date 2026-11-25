@@ -35,10 +35,12 @@ function unlockedAchievements() {
 
 export function EndingScreen({
   session,
+  newCompletion,
   onRestart,
   onReplay,
 }: {
   session: SaveGame
+  newCompletion: boolean
   onRestart: () => void
   onReplay: (sc: Scenario) => void
 }) {
@@ -53,47 +55,40 @@ export function EndingScreen({
   const [newAch, setNewAch] = useState<{ id: string; icon: string; name: string }[]>([])
   const [showMemoir, setShowMemoir] = useState(false)
   const [lightbox, setLightbox] = useState<string | null>(null)
-  const busyRef = useRef(false)
-  const aliveRef = useRef(true)
   const abortRef = useRef<AbortController | null>(null)
+  const recorded = useRef(false)
 
-  useEffect(() => {
-    aliveRef.current = true
-    return () => {
-      aliveRef.current = false
-      abortRef.current?.abort()
-      // 与 Play 同理：复位 busy，使 StrictMode 的卸载→重挂载能重新发起尾声请求，
-      // 否则 busyRef 卡在 true 会让重挂载的 fetchEnding 直接 return，尾声永不生成
-      busyRef.current = false
-    }
+  useEffect(() => () => {
+    const request = abortRef.current
+    abortRef.current = null
+    request?.abort()
   }, [])
 
   // 记入结局图鉴（按剧本累计见过的结局基调）+ 全局统计（成就用）
   useEffect(() => {
-    if (state.ended) {
+    if (state.ended && !recorded.current) {
+      recorded.current = true
       const isDeath = scenario.attributes.some(
         (a) => a.deathBelow !== undefined && state.attributes[a.key] <= a.deathBelow,
       )
       // 记录前后各取一次已解锁成就，差集即本局新达成——揭晓页上钤印告知
       const before = unlockedAchievements()
-      recordEnding(scenario.id, state.ended.tone, {
+      recordEnding(scenario.id, state.ended.tone, newCompletion ? {
         rating: grade.rating,
         local: state.mode === 'local',
         isDeath,
         turns: state.history.length,
         goal: state.goalProgress,
         custom: !builtinScenarios.some((b) => b.id === scenario.id),
-      })
+      } : undefined)
       const fresh = unlockedAchievements().filter((a) => !before.some((b) => b.id === a.id))
-      // 仅非空才写入：StrictMode 下 effect 双跑，第二轮差集为空，不得抹掉首轮结果
       if (fresh.length) setNewAch(fresh.map((a) => ({ id: a.id, icon: a.icon, name: a.name })))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scenario.id, state.ended])
 
   const fetchEnding = async () => {
-    if (busyRef.current) return
-    busyRef.current = true
+    if (abortRef.current) return
     const ac = new AbortController()
     abortRef.current = ac
     setLoading(true)
@@ -105,16 +100,18 @@ export function EndingScreen({
         config,
         buildEndingMessages(scenario, state, ending),
         (partial) => {
-          if (aliveRef.current) setText(partial)
+          if (abortRef.current === ac) setText(partial)
         },
         ac.signal,
       )
-      if (aliveRef.current) setText(t)
+      if (abortRef.current === ac) setText(t)
     } catch (e) {
-      if (aliveRef.current && !isAbortError(e)) setError(friendlyError(e))
+      if (abortRef.current === ac && !isAbortError(e)) setError(friendlyError(e))
     } finally {
-      busyRef.current = false
-      if (aliveRef.current) setLoading(false)
+      if (abortRef.current === ac) {
+        abortRef.current = null
+        setLoading(false)
+      }
     }
   }
 

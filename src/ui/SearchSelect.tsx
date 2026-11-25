@@ -46,6 +46,7 @@ export function SearchSelect({
   const filtered = q
     ? options.filter((o) => `${o.label ?? ''} ${o.value} ${o.hint ?? ''}`.toLowerCase().includes(q))
     : options
+  const expanded = open && filtered.length > 0
 
   /**
    * 打开时该停在哪。
@@ -102,11 +103,13 @@ export function SearchSelect({
         value={display}
         placeholder={placeholder}
         role="combobox"
-        aria-expanded={open}
-        aria-controls={listId}
+        aria-expanded={expanded}
+        aria-controls={expanded ? listId : undefined}
         aria-autocomplete="list"
-        aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
+        aria-activedescendant={expanded && filtered[active] ? `${listId}-${active}` : undefined}
         onFocus={openList}
+        onClick={() => { if (!open) openList() }}
+        onBlur={close}
         onChange={(e) => {
           setQuery(e.target.value)
           setOpen(true)
@@ -116,6 +119,7 @@ export function SearchSelect({
           if (allowCustom) onChange(e.target.value)
         }}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
           if (e.key === 'ArrowDown') {
             e.preventDefault()
             move(1)
@@ -128,13 +132,13 @@ export function SearchSelect({
             if (open && active >= 0 && filtered[active]) pick(filtered[active].value)
             else close()
           } else if (e.key === 'Escape') {
-            // 下拉展开时先收起自身，并吞掉 Esc，避免连带关闭外层弹窗（useModalA11y 会跳过 defaultPrevented）
+            // 下拉展开时先收起自身，避免连带关闭外层 dialog。
             if (open) e.preventDefault()
             close()
           }
         }}
       />
-      {open && filtered.length > 0 && (
+      {expanded && (
         <ul className="combo-list" role="listbox" id={listId}>
           {filtered.map((o, i) => (
             <Fragment key={o.value}>
@@ -153,7 +157,8 @@ export function SearchSelect({
                 aria-selected={o.value === value}
                 className={`combo-item ${o.value === value ? 'selected' : ''} ${i === active ? 'active' : ''}`}
                 onMouseEnter={() => setActive(i)}
-                onMouseDown={(e) => {
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
                   e.preventDefault()
                   pick(o.value)
                 }}

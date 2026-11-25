@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Scenario } from '../scenarios/schema'
 import { generateScenario, type GenProgress } from '../ai/generateScenario'
 import { friendlyError, isAbortError } from '../ai/client'
 import { AIConfigFields } from './AIConfigFields'
 import { useAIConfig } from './useAIConfig'
-import { useModalA11y } from './useModalA11y'
+import { Modal } from './Modal'
 
 const SUGGESTIONS = ['大航海海盗', '赛博朋克侦探', '武侠江湖', '三国谋士', '校园青春', '星际殖民', '民国名伶']
 
@@ -27,11 +27,14 @@ export function GenerateModal({
   const [error, setError] = useState('')
   const abortRef = useRef<AbortController | null>(null)
 
+  useEffect(() => () => abortRef.current?.abort(), [])
+
   // 与开局页同一条判据（cfg.complete）：「地址即凭据」的本地服务没有 key，拿 key
   // 拦它们就是让按钮永远灰着，还不给任何解释。
   const ready = theme.trim() !== '' && cfg.complete && !busy
 
   const run = async () => {
+    if (!ready || abortRef.current) return
     // 配置已在编辑时即时落盘（useAIConfig）；此处直接用当前配置生成
     setBusy(true)
     setError('')
@@ -45,9 +48,9 @@ export function GenerateModal({
         signal: ac.signal,
         onProgress: setProgress,
       })
-      onCreated(sc)
+      if (!ac.signal.aborted) onCreated(sc)
     } catch (e) {
-      if (!isAbortError(e)) setError(friendlyError(e))
+      if (!ac.signal.aborted && !isAbortError(e)) setError(friendlyError(e))
     } finally {
       setBusy(false)
       abortRef.current = null
@@ -68,86 +71,73 @@ export function GenerateModal({
         : `正在撰写支线剧情… ${p.events}/${p.target}`
 
   // 生成中（busy）禁用 Esc 关闭，与点击遮罩一致——避免误触中断
-  const ref = useModalA11y<HTMLDivElement>(onClose, !busy)
-
   return (
-    <div className="modal-backdrop" onClick={busy ? undefined : onClose}>
-      <div
-        className="modal gen-modal"
-        onClick={(e) => e.stopPropagation()}
-        ref={ref}
-        role="dialog"
-        aria-modal="true"
-        aria-label="AI 生成新剧本"
-        tabIndex={-1}
-      >
-        <h3>✨ AI 生成新剧本</h3>
-        <p className="hint">给一个主题，AI 会为你设计属性、结局与数十至上百条支线（数量下方可调），生成后加入剧本库（可本地试玩）。</p>
+    <Modal className="modal gen-modal" label="AI 生成新剧本" onClose={onClose} dismissible={!busy}>
+      <h3>✨ AI 生成新剧本</h3>
+      <p className="hint">给一个主题，AI 会为你设计属性、结局与数十至上百条支线（数量下方可调），生成后加入剧本库（可本地试玩）。</p>
 
-        <label>
-          剧本主题
-          {/* placeholder 原本列了三个例子，窄屏会被截断，且下面的备选标签已经在示范了——
-              输入框只管邀请你写，示例交给标签 */}
-          <input
-            value={theme}
-            onChange={(e) => setTheme(e.target.value)}
-            placeholder="想活一段什么样的人生？"
-            disabled={busy}
-            autoFocus
-          />
-        </label>
-        <div className="suggest-row">
-          {SUGGESTIONS.map((s) => (
-            <button key={s} className="ambition-chip" disabled={busy} onClick={() => setTheme(s)}>
-              {s}
-            </button>
-          ))}
-        </div>
-
-        <label>
-          支线数量：{target}
-          <input
-            type="range"
-            min={20}
-            max={100}
-            step={10}
-            value={target}
-            disabled={busy}
-            onChange={(e) => setTarget(Number(e.target.value))}
-          />
-          <span className="hint">数量越多越耐玩，但更耗时、更费 API 额度（按你自己的 Key 计）。</span>
-        </label>
-
-        <details className="gen-config" open={!cfg.apiKey}>
-          <summary>AI 服务配置（与游戏共用，仅保存在本浏览器）</summary>
-          <AIConfigFields cfg={cfg} />
-        </details>
-
-        {busy && progress && (
-          <div className="gen-progress">
-            <span className="spinner" aria-hidden="true" />
-            {phaseText(progress)}
-          </div>
-        )}
-        {error && <p className="error">{error}</p>}
-
-        <div className="row gen-actions">
-          {busy ? (
-            <button className="ghost" onClick={cancel}>
-              取消生成
-            </button>
-          ) : (
-            <>
-              <button className="ghost" onClick={onClose}>
-                关闭
-              </button>
-              <button className="primary" disabled={!ready} onClick={run}>
-                {!theme.trim() ? '先写一个主题' : !cfg.complete ? '填好 API 配置后生成' : '开始生成'}
-              </button>
-            </>
-          )}
-        </div>
+      <label>
+        剧本主题
+        {/* placeholder 原本列了三个例子，窄屏会被截断，且下面的备选标签已经在示范了——
+            输入框只管邀请你写，示例交给标签 */}
+        <input
+          value={theme}
+          onChange={(e) => setTheme(e.target.value)}
+          placeholder="想活一段什么样的人生？"
+          disabled={busy}
+        />
+      </label>
+      <div className="suggest-row">
+        {SUGGESTIONS.map((s) => (
+          <button key={s} className="ambition-chip" disabled={busy} onClick={() => setTheme(s)}>
+            {s}
+          </button>
+        ))}
       </div>
-    </div>
+
+      <label>
+        支线数量：{target}
+        <input
+          type="range"
+          min={20}
+          max={100}
+          step={10}
+          value={target}
+          disabled={busy}
+          onChange={(e) => setTarget(Number(e.target.value))}
+        />
+        <span className="hint">数量越多越耐玩，但更耗时、更费 API 额度（按你自己的 Key 计）。</span>
+      </label>
+
+      <details className="gen-config" open={!cfg.apiKey}>
+        <summary>AI 服务配置（与游戏共用，仅保存在本浏览器）</summary>
+        <AIConfigFields cfg={cfg} />
+      </details>
+
+      {busy && progress && (
+        <div className="gen-progress">
+          <span className="spinner" aria-hidden="true" />
+          {phaseText(progress)}
+        </div>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+
+      <div className="row gen-actions">
+        {busy ? (
+          <button className="ghost" onClick={cancel}>
+            取消生成
+          </button>
+        ) : (
+          <>
+            <button className="ghost" onClick={onClose}>
+              关闭
+            </button>
+            <button className="primary" disabled={!ready} onClick={run}>
+              {!theme.trim() ? '先写一个主题' : !cfg.complete ? '填好 API 配置后生成' : '开始生成'}
+            </button>
+          </>
+        )}
+      </div>
+    </Modal>
   )
 }

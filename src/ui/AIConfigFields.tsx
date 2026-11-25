@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import type { ThinkingLevel } from '../ai/types'
 import { visibleProviderOptions, DEFAULT_PROXY } from '../ai/presets'
 import { SearchSelect } from './SearchSelect'
@@ -14,6 +15,8 @@ import type { useAIConfig } from './useAIConfig'
  * 各页自己的东西（开局页的模式卡片、弹窗的支线数量滑杆）留在各自文件里。
  */
 export function AIConfigFields({ cfg }: { cfg: ReturnType<typeof useAIConfig> }) {
+  const proxyId = useId()
+  const proxyErrorId = useId()
   // 当前地址落在哪条建议端点上（只有自定义那一项的端点带文档）
   const endpointDocs = (cfg.preset.endpoints ?? []).find((ep) => ep.url === cfg.baseURL.trim())?.docs
   // 订阅套餐端点默认隐藏（目录 hidden：火山 Coding Plan / 阿里 Token Plan），
@@ -189,15 +192,18 @@ export function AIConfigFields({ cfg }: { cfg: ReturnType<typeof useAIConfig> })
                   `cors.example.dev/https://…` 是个相对地址，浏览器按本站域名解析，
                   请求 404 在自己站上，任何报错都不指向"少了协议头"。
                   留空【不算错】—— 那是「用内置的那台」。 */}
+              <label htmlFor={proxyId}>中转地址</label>
               <input
+                id={proxyId}
                 value={cfg.proxyAddr}
                 onChange={(e) => cfg.changeProxyAddr(e.target.value)}
                 placeholder={DEFAULT_PROXY}
                 spellCheck={false}
                 aria-invalid={cfg.proxyAddrInvalid || undefined}
+                aria-describedby={cfg.proxyAddrInvalid ? proxyErrorId : undefined}
                 className={cfg.proxyAddrInvalid ? 'invalid' : undefined}
               />
-              {cfg.proxyAddrInvalid && <span className="hint error">需要完整地址，包含 https://</span>}
+              {cfg.proxyAddrInvalid && <span className="hint error" id={proxyErrorId}>需要完整地址，包含 https://</span>}
             </>
           )}
         </div>

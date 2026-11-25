@@ -1,8 +1,9 @@
+import { z } from 'zod'
 import type { AIConfig } from './ai/types'
 import { keyOptional } from './ai/presets'
 import type { GameState, TurnResult } from './engine/types'
 import { turnResultSchema } from './ai/turn'
-import { scenarioSchema, type Scenario } from './scenarios/schema'
+import { localEventSchema, scenarioSchema, type Scenario } from './scenarios/schema'
 import { builtinScenarios } from './scenarios'
 
 // 内置剧本的存档快照可能是旧版本（无 bands/directive 等）；加载时用当前定义刷新，
@@ -45,25 +46,52 @@ export interface SaveSlot {
   game: SaveGame
 }
 
-// 校验并规整一个 SaveGame：剧本过 schema、history 为数组、损坏的 pendingTurn 丢弃、内置剧本刷新到最新。
+const gameStateSchema = z.object({
+  scenarioId: z.string(),
+  attributes: z.record(z.string(), z.number()),
+  history: z.array(z.object({
+    narrative: z.string(),
+    choiceText: z.string(),
+    summary: z.string(),
+    reaction: z.string().optional(),
+    twist: z.string().optional(),
+  })),
+  // 旧版存档允许缺省物品栏。
+  inventory: z.array(z.string()).default([]),
+  opening: z.string().optional(),
+  ambition: z.string().optional(),
+  mode: z.enum(['ai', 'local']).optional(),
+  memory: z.array(z.string()).optional(),
+  goalProgress: z.number().optional(),
+  flags: z.array(z.string()).optional(),
+  fateHighlight: z.object({
+    text: z.string(),
+    kind: z.enum(['windfall', 'disaster']),
+    turn: z.number(),
+  }).optional(),
+  ended: z.object({ tone: z.string(), reason: z.string() }).optional(),
+})
+
+// 本地选项还带有加权分支和回响，AI 回合 schema 会剔除这些字段。
+const localTurnSchema = turnResultSchema.extend({ choices: localEventSchema.shape.choices })
+
+// 校验并规整一个 SaveGame：损坏的待选回合丢弃、内置剧本刷新到最新。
 // 不合法返回 null。导入/读取/存档位共用同一套校验。
 export function validateSaveGame(data: unknown): SaveGame | null {
   try {
     const d = data as SaveGame
     if (!d || typeof d !== 'object') return null
     if (d.v !== SAVE_VERSION) return null
-    scenarioSchema.parse(d.scenario)
-    if (!d.state || typeof d.state !== 'object' || !Array.isArray(d.state.history)) return null
-    // attributes 必须是普通对象（非 null / 数组）——否则 Play 里 state.attributes[key] 在 null 上属性访问会抛错崩溃(白屏)。
-    // 注：此处不校验键是否齐全或值为数字（缺键 / 非数值只会渲染成 NaN，不会崩溃）
-    const attrs = d.state.attributes
-    if (!attrs || typeof attrs !== 'object' || Array.isArray(attrs)) return null
-    const scenario = refreshBuiltin(d.scenario)
-    const pendingTurn =
-      d.pendingTurn != null && !turnResultSchema.safeParse(d.pendingTurn).success
-        ? null
-        : (d.pendingTurn ?? null)
-    return { ...d, scenario, pendingTurn }
+    const scenario = refreshBuiltin(scenarioSchema.parse(d.scenario))
+    const state = gameStateSchema.parse(d.state)
+    if (state.scenarioId !== scenario.id || scenario.attributes.some((a) => !Object.hasOwn(state.attributes, a.key))) return null
+    const turn = (state.mode === 'local' ? localTurnSchema : turnResultSchema).safeParse(d.pendingTurn)
+    const pendingTurn = turn.success ? turn.data : null
+    // 自定义行动需要原场景；丢失场景时重新生成普通回合，避免在错误场景里结算。
+    const pendingAction = pendingTurn && !state.ended && state.mode !== 'local' && typeof d.pendingAction === 'string'
+      ? d.pendingAction.trim() || undefined
+      : undefined
+    return { v: SAVE_VERSION, scenario, state, pendingTurn, pendingAction }
   } catch {
     return null
   }
@@ -167,8 +195,14 @@ export function saveSave(s: SaveGame): void {
   }
 }
 
-export function clearSave(): void {
-  localStorage.removeItem(SAVE_KEY)
+export function clearSave(): boolean {
+  try {
+    localStorage.removeItem(SAVE_KEY)
+    return true
+  } catch (e) {
+    console.warn('清除存档失败', e)
+    return false
+  }
 }
 
 export function loadCustomScenarios(): Scenario[] {
@@ -217,7 +251,12 @@ export function listSlots(): SaveSlot[] {
         const o = s as Partial<SaveSlot>
         const game = validateSaveGame(o?.game)
         if (!game || typeof o.id !== 'string') return []
-        return [{ id: o.id, name: o.name || '未命名', savedAt: o.savedAt || 0, game }]
+        return [{
+          id: o.id,
+          name: typeof o.name === 'string' && o.name ? o.name : '未命名',
+          savedAt: typeof o.savedAt === 'number' && Number.isFinite(o.savedAt) ? o.savedAt : 0,
+          game,
+        }]
       })
       .sort((a, b) => b.savedAt - a.savedAt)
   } catch {
@@ -294,7 +333,8 @@ export function recordEnding(
       // 抛出会中断后续全局统计累积，并让结局界面的 effect 报错
     }
   }
-  // 累积全局统计（成就用）：每次收束都计一局，评级去重，本地/AI 通关与死亡置位
+  // 读回已完成存档可以恢复图鉴，但只有刚收束的对局提供统计数据。
+  if (!meta) return
   const s = loadStats()
   s.runs += 1
   if (meta?.rating && !s.ratings.includes(meta.rating)) s.ratings.push(meta.rating)

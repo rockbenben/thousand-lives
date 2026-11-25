@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Scenario, Opening } from './scenarios/schema'
 import { initState } from './engine/state'
 import { loadSave, saveSave, clearSave, loadCustomScenarios, type SaveGame } from './storage'
@@ -19,6 +19,9 @@ export default function App() {
   const [setupScenario, setSetupScenario] = useState<Scenario | null>(null)
   const [setupOpening, setSetupOpening] = useState<number | undefined>(undefined)
   const [session, setSession] = useState<Session | null>(null)
+  const [newCompletion, setNewCompletion] = useState(false)
+  const mainRef = useRef<HTMLElement>(null)
+  const previousScreen = useRef(screen)
 
   // 挑战链接（?s=&o=）：进入即直达对应题材+开局的设置页（仍由玩家确认模式/Key 再开局）
   useEffect(() => {
@@ -40,6 +43,10 @@ export default function App() {
 
   // 换屏回到页首：各屏都从自己的第一屏读起（对局/结局为整屏布局，归零无副作用）
   useEffect(() => {
+    if (previousScreen.current !== screen) {
+      previousScreen.current = screen
+      mainRef.current?.focus({ preventScroll: true })
+    }
     scrollTo(0, 0)
   }, [screen])
 
@@ -76,6 +83,7 @@ export default function App() {
   const continueGame = () => {
     const s = loadSave()
     if (s) {
+      setNewCompletion(false)
       setSession(s)
       setScreen(s.state.ended ? 'ending' : 'play')
     }
@@ -92,12 +100,13 @@ export default function App() {
       return
     }
     setSession(g)
+    setNewCompletion(false)
     saveSave(g)
     setScreen(g.state.ended ? 'ending' : 'play')
   }
 
   const restart = () => {
-    clearSave()
+    if (!discardSave()) return
     setSession(null)
     setScreen('home')
   }
@@ -106,7 +115,7 @@ export default function App() {
   // 按 id 取回剧本的「原始定义」重开，而非沿用 session.scenario（后者可能带旧存档遗留的非基准 maxTurns），
   // 保证每次重玩都从该剧本的基准设定起步。
   const replay = (sc: Scenario) => {
-    clearSave()
+    if (!discardSave()) return
     setSession(null)
     const base =
       builtinScenarios.find((b) => b.id === sc.id) ??
@@ -115,17 +124,26 @@ export default function App() {
     startSetup(base)
   }
 
+  const discardSave = () => {
+    if (clearSave()) return true
+    window.alert('清除当前存档失败：浏览器拒绝了存储操作，请重试。')
+    return false
+  }
+
   const updateSession = (s: Session) => {
     setSession(s)
     saveSave(s)
-    if (s.state.ended) setScreen('ending')
+    if (s.state.ended) {
+      setNewCompletion(true)
+      setScreen('ending')
+    }
   }
 
   return (
     <div className="app">
       <a href="#main-content" className="skip-link">跳到主要内容</a>
       <LangToggle />
-      <main id="main-content" tabIndex={-1}>
+      <main id="main-content" tabIndex={-1} ref={mainRef}>
         {screen === 'home' && (
           <Home
             onSelect={startSetup}
@@ -149,7 +167,7 @@ export default function App() {
           <Play session={session} onUpdate={updateSession} onQuit={restart} />
         )}
         {screen === 'ending' && session && (
-          <EndingScreen session={session} onRestart={restart} onReplay={replay} />
+          <EndingScreen session={session} newCompletion={newCompletion} onRestart={restart} onReplay={replay} />
         )}
       </main>
     </div>

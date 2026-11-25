@@ -941,17 +941,14 @@ html { scrollbar-color: var(--line-strong) transparent; }
 .ach-bar-num { flex: none; font-size: 0.66rem; color: var(--gold); font-variant-numeric: tabular-nums; }
 
 /* 徽章放大展示卡：旋转入场 + 辉光（呼应命运之卡） */
-.badge-overlay {
-  position: fixed; inset: 0; z-index: 70;
-  display: flex; align-items: center; justify-content: center;
-  padding: 5vh var(--sp-md); cursor: zoom-out;
+.badge-show::backdrop {
   background: rgba(4, 6, 14, 0.85); backdrop-filter: blur(5px);
-  perspective: 1200px;
-  animation: fadeIn 0.25s ease-out both;
 }
-.badge-show {
+.badge-show[open] {
   display: flex; flex-direction: column; align-items: center; gap: 18px;
-  cursor: default; text-align: center; max-width: 90vw;
+  text-align: center; max-width: 90vw; max-height: 90dvh;
+  padding: var(--sp-md); background: transparent; border: 0;
+  perspective: 1200px;
 }
 .badge-show-img {
   width: min(300px, 72vw); height: min(300px, 72vw);
@@ -1678,10 +1675,7 @@ a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
 }
 
 /* ── 命途留影:命运抉择剧情卡相册(可回溯) ── */
-.memoir-overlay {
-  position: fixed; inset: 0; z-index: 50;
-  display: flex; align-items: center; justify-content: center;
-  padding: 4vh var(--sp-md);
+.memoir::backdrop {
   background: rgba(4, 6, 14, 0.78);
   backdrop-filter: blur(4px);
   animation: fadeIn 0.3s ease-out both;
@@ -1745,7 +1739,11 @@ a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
   margin: 6px 0 0; padding-left: var(--sp-sm); border-left: 2px solid var(--gold);
   color: var(--gold-bright); font-size: 0.86rem; font-style: italic; line-height: 1.7; opacity: 0.92;
 }
-.memoir-card-art { cursor: zoom-in; }
+button.art-button {
+  display: block; width: 100%; padding: 0; border: 0; border-radius: 0;
+  background-color: transparent; cursor: zoom-in;
+}
+button.art-button:focus-visible { outline-offset: -3px; }
 
 /* 结局详情图右下角的放大角标（命书阁复用） */
 .storycard-zoom {
@@ -1757,26 +1755,27 @@ a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
 }
 /* ── 全屏灯箱 ── */
 .lightbox {
-  position: fixed; inset: 0; z-index: 80;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 14px; padding: 3vh 3vw;
-  background: rgba(2, 3, 9, 0.92);
-  backdrop-filter: blur(6px);
-  cursor: zoom-out;
+  max-width: 98vw; max-height: 96dvh; padding: 0;
+  background: transparent; border: 0;
   animation: fadeIn 0.25s ease-out both;
 }
+.lightbox::backdrop {
+  background: rgba(2, 3, 9, 0.92);
+  backdrop-filter: blur(6px);
+}
+button.lightbox-close {
+  display: flex; flex-direction: column; align-items: center;
+  gap: 14px; padding: 4px; background: transparent; border: 0; cursor: zoom-out;
+}
 .lightbox-img {
-  max-width: 94vw; max-height: 84vh; object-fit: contain;
+  max-width: 94vw; max-height: 84dvh; object-fit: contain;
   border: 1px solid var(--line-strong); border-radius: 6px;
   box-shadow: 0 20px 70px var(--shade-a70);
 }
 .lightbox-hint { color: var(--muted); letter-spacing: 0.3em; font-size: 0.82rem; }
 
 /* ── 结局图鉴:点开看结局详情(配图+尾声) ── */
-.ending-detail-overlay {
-  position: fixed; inset: 0; z-index: 60;
-  display: flex; align-items: center; justify-content: center;
-  padding: 4vh var(--sp-md);
+.ending-detail::backdrop {
   background: rgba(4, 6, 14, 0.82); backdrop-filter: blur(5px);
   animation: fadeIn 0.3s ease-out both;
 }
@@ -1784,7 +1783,7 @@ a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
   position: relative;
   width: min(540px, 94vw); max-height: 92vh; overflow-y: auto;
   background: var(--ink-8);
-  border: 1px solid var(--gold); border-radius: var(--r-lg); overflow: hidden;
+  border: 1px solid var(--gold); border-radius: var(--r-lg);
   box-shadow: var(--shadow-lift);
   /* 开卷一瞬鎏金绽放再敛息，与成就徽章的旋入辉光同一档仪式感 */
   animation: edReveal 0.7s cubic-bezier(0.2, 0.9, 0.3, 1) both;
@@ -2537,14 +2536,9 @@ input[type='range']:focus:not(:focus-visible) { outline: none; }
   }
   .vn-vital-val.bump-up { animation: bumpUp 1.8s ease-out both !important; }
   .vn-vital-val.bump-down { animation: bumpDown 1.8s ease-out both !important; }
-  /* 罗盘缓旋豁免：60~90s 一圈近乎静止，非致不适的剧烈运动，且为首页身份所系。
-     注意 RDP/远程桌面会话会让系统报告 reduce——若一刀切，远程用户首页即成死图。
-     时长与上方罗盘一节保持一致，改动时两处同步 */
-  .home-banner .ticks { animation: spin 60s linear infinite !important; }
-  .home-banner .ticks.fine { animation: spinRev 90s linear infinite !important; }
-  .home-banner .inner { animation: spin 75s linear infinite !important; }
-  .home-banner .orbit { animation: spin 60s linear infinite !important; }
-  .home-banner .orbit .g { animation: spinRev 60s linear infinite !important; }
+  .home-banner .ticks, .home-banner .inner, .home-banner .orbit, .home-banner .orbit .g {
+    animation: none;
+  }
 
   /* 闪亮不是运动：辉光/星闪等纯明暗动画不含位移，reduce 下保留（规范针对的是移动、
      旋转、缩放这类前庭刺激）；旋转揭晓类降级为「淡入 + 辉光」，时刻仍在、眩转不再 */
@@ -2566,14 +2560,15 @@ input[type='range']:focus:not(:focus-visible) { outline: none; }
   to { filter: drop-shadow(0 0 60px rgba(236, 210, 143, 0.75)); }
 }
 /* —— AI 生成剧本 —— */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
+dialog:modal {
+  color: inherit;
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.modal::backdrop {
   background: rgba(6, 8, 18, 0.74);
   backdrop-filter: blur(3px);
   animation: fadeUp 0.2s ease-out both;
@@ -2581,9 +2576,9 @@ input[type='range']:focus:not(:focus-visible) { outline: none; }
 /* 仅定尺寸与内距；背景/圆角/辉光/标题描金由上方「弹窗 = 器物」块统一负责，
    此处不得再写视觉属性——同名选择器后到者会把器物感整块覆盖掉（曾实际发生） */
 .modal {
-  width: 100%;
+  width: calc(100% - 2 * var(--sp-md));
   max-width: 520px;
-  max-height: 88vh;
+  max-height: 88dvh;
   overflow-y: auto;
   padding: 26px 26px var(--sp-lg);
   border: 1px solid var(--line-strong);

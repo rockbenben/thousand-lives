@@ -3,7 +3,7 @@ import {
   loadConfig, saveConfig, loadPresetConfig, loadSave, saveSave, clearSave,
   loadCustomScenarios, addCustomScenario,
   listSlots, saveToSlot, deleteSlot, exportSaveString, parseSaveFile, validateSaveGame,
-  recordEnding, seenEndings, SAVE_VERSION,
+  recordEnding, seenEndings, loadStats, SAVE_VERSION,
   type SaveGame,
 } from './storage'
 import { wasteland } from './scenarios/wasteland'
@@ -236,9 +236,11 @@ describe('export / import', () => {
   })
 
   it('state.attributes 缺失/为 null 的存档应被拒（否则导入后渲染 state.attributes[key] 崩溃）', () => {
-    const nullAttrs = { scenario: wasteland, state: { history: [], attributes: null }, pendingTurn: null }
-    const missingAttrs = { scenario: wasteland, state: { history: [] }, pendingTurn: null }
-    const arrAttrs = { scenario: wasteland, state: { history: [], attributes: [] }, pendingTurn: null }
+    const game = mk()
+    const nullAttrs = { ...game, state: { ...game.state, attributes: null } }
+    const { attributes: _attributes, ...state } = game.state
+    const missingAttrs = { ...game, state }
+    const arrAttrs = { ...game, state: { ...game.state, attributes: [] } }
     expect(validateSaveGame(nullAttrs as unknown)).toBeNull()
     expect(validateSaveGame(missingAttrs as unknown)).toBeNull()
     expect(validateSaveGame(arrAttrs as unknown)).toBeNull()
@@ -246,10 +248,51 @@ describe('export / import', () => {
   })
 
   it('validateSaveGame 丢弃损坏 pendingTurn 但保留存档', () => {
-    const g = { ...mk(), pendingTurn: { narrative: 1, choices: 'bad' } }
+    const g = { ...mk(), pendingTurn: { narrative: 1, choices: 'bad' }, pendingAction: '尝试逃跑' }
     const v = validateSaveGame(g)
     expect(v?.pendingTurn).toBeNull()
     expect(v?.scenario.id).toBe('wasteland')
+    expect(v?.pendingAction).toBeUndefined()
+  })
+
+  it('拒绝会让游戏读取失败的历史、结局和物品数据', () => {
+    const game = mk()
+    for (const invalid of [
+      { history: [null] },
+      { ended: { tone: 123 } },
+      { inventory: '水' },
+      { memory: [false] },
+      { attributes: {} },
+      { scenarioId: 'book' },
+    ]) {
+      expect(validateSaveGame({ ...game, state: { ...game.state, ...invalid } })).toBeNull()
+    }
+  })
+
+  it('保留 AI 存档里尚未结算的合法自定义行动', () => {
+    const game = {
+      ...mk(),
+      pendingTurn: {
+        narrative: '你来到路口。',
+        choices: [{ text: '向左', effects: {} }, { text: '向右', effects: {} }],
+        summary: '路口',
+      },
+      pendingAction: '停下观察',
+    }
+    expect(validateSaveGame(game)?.pendingAction).toBe(game.pendingAction)
+  })
+
+  it('本地存档往返保留待选回合的加权分支和回响', () => {
+    const pendingTurn = {
+      narrative: '你来到路口。',
+      choices: [
+        { text: '向左', effects: {}, reaction: '同伴跟了上来', outcomes: [{ weight: 1, effects: {}, endTone: '获救' }] },
+        { text: '向右', effects: {} },
+      ],
+      summary: '路口',
+    }
+    const game = { ...mk(), state: initState(wasteland, undefined, undefined, 'local'), pendingTurn }
+    expect(parseSaveFile(exportSaveString(game)).pendingTurn).toEqual(pendingTurn)
   })
 })
 
@@ -264,11 +307,18 @@ describe('存档版本作废', () => {
     expect(validateSaveGame(xianSave(SAVE_VERSION - 1))).toBeNull()
   })
   it('当前版本存档正常加载', () => {
-    expect(validateSaveGame(xianSave(SAVE_VERSION))).not.toBeNull()
+    expect(validateSaveGame(xianSave(SAVE_VERSION))?.state.inventory).toEqual([])
   })
 })
 
 describe('ending gallery', () => {
+  it('重开已完成的存档只恢复图鉴，刚完成的对局才增加统计', () => {
+    recordEnding('wasteland', '获救', { rating: 'S', local: true })
+    recordEnding('wasteland', '获救')
+    recordEnding('book', '善终')
+    expect(loadStats()).toMatchObject({ runs: 1, sRanks: 1, anyLocal: true, anyAi: false })
+    expect(seenEndings('book')).toEqual(['善终'])
+  })
   it('记录并去重见过的结局，按剧本隔离', () => {
     recordEnding('wasteland', '获救')
     recordEnding('wasteland', '获救') // 去重

@@ -58,9 +58,13 @@ function convTree(root: Node, conv: (s: string) => string) {
 }
 
 export function LangToggle() {
-  const [lang, setLang] = useState<'cn' | 'tw'>(() =>
-    localStorage.getItem(LANG_KEY) === 'tw' ? 'tw' : 'cn',
-  )
+  const [lang, setLang] = useState<'cn' | 'tw'>(() => {
+    try {
+      return localStorage.getItem(LANG_KEY) === 'tw' ? 'tw' : 'cn'
+    } catch {
+      return 'cn'
+    }
+  })
   const obs = useRef<MutationObserver | null>(null)
 
   useEffect(() => {
@@ -100,11 +104,15 @@ export function LangToggle() {
   }, [lang])
 
   const toggle = () => {
+    try {
+      localStorage.setItem(LANG_KEY, lang === 'cn' ? 'tw' : 'cn')
+    } catch {
+      window.alert('无法切换简繁：浏览器拒绝了存储操作。')
+      return
+    }
     if (lang === 'cn') {
-      localStorage.setItem(LANG_KEY, 'tw')
       setLang('tw')
     } else {
-      localStorage.setItem(LANG_KEY, 'cn')
       location.reload() // 回简体:从简体源重新渲染,干净还原
     }
   }

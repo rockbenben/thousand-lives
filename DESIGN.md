@@ -267,7 +267,7 @@ components:
 - **输入**（`{components.text-input}` / `{components.text-input-focused}`）：深夜底 `{colors.canvas}` + `{colors.hairline}` 细边；focus 去 outline、描边换 `{colors.primary}`；键盘导航统一 `:focus-visible` 2px 金描边 + 2px offset——鼠标不显、Tab 必显，这是硬约束。非法值描朱砂（`.invalid`）。
 - **卡片**（`{components.card-scenario}` / `{components.card-scenario-hover}`）：选关卡有封面时 1:1 海报化、图上压 veil 与 text-shadow，hover 上浮 5px、金边、封面上浮 70% 不透明度并微放；面板 `{components.panel}` 为卷页器物：渐变底 + `::before` 内嵌金细框 + 标题前缀「◈」。选中态范式（mode/opening）：朱砂描边 + 朱砂 8% 底 + 角部「择」字方印（`{components.seal-cinnabar}`）。
 - **选项/choice**（`{components.choice-option}` / `{components.choice-option-hover}`）：正文为主角、非填色按钮——渐变幽底、透明边，hover 左缘浮出 3px 朱砂竖条 + 横移 2px + 字变 `{colors.primary-bright}`；「落子问命」关键节点整套金化。托管「拟」选在右上角加朱砂小印。
-- **弹窗**（`{components.modal}`）：`.modal-backdrop`（`rgba(6,8,18,0.74)` + blur 3px）+ 器物块渐变、`{rounded.lg}`、描金 h3；宽 ≤520px（分享卡 720px）、max-height 88vh 内滚。可访问性契约（`useModalA11y.ts`）：容器必须 `role="dialog" aria-modal="true" tabIndex={-1}`；Esc/Tab 只响应**栈顶**弹窗（支持叠加，如留影上开灯箱）；Tab 焦点锁定在弹窗内，打开时移入、关闭时还原触发元素；Esc 尊重 `defaultPrevented`（内层下拉可先吞掉）。
+- **弹窗**（`{components.modal}`）：`.modal::backdrop`（`rgba(6,8,18,0.74)` + blur 3px）+ 器物块渐变、`{rounded.lg}`、描金 h3。宽 ≤520px（分享卡 720px），在 88dvh 内滚动。`Modal.tsx` 以 `showModal()` 打开原生 `<dialog>`，由浏览器管理叠层、焦点和 Esc。内层下拉可先处理 Esc。缺少 `closedby` 的浏览器仍可点击遮罩关闭。
 - **灯箱**（`{components.lightbox}`）：全屏 `rgba(2,3,9,0.92)` + blur 6px，点任意处或 Esc 关闭，图 `max 94vw/84vh` contain + 金细边；hint 字 `{colors.muted}` 大字距。
 - **打字机**（`{components.typewriter-narrative}`）：每 18ms 出 2 字；未写完时 `cursor: pointer` + 朱砂「▌」光标呼吸，**点击即全文跳显**；写完后撤掉 pointer 与 title（不再承诺无事可做的点击），选项区等正文落定后才 `choicesRise` 淡入——「先读完，再抉择」的节奏不可破坏。
 - **状态栏**：代码中无 `.statusbar` 名，实况为 VN 顶部 HUD `.vn-hud`（`{components.statusbar-vital-pill}`）：命数药丸 = `rgba(8,11,24,0.4)` 底 + blur 6px + 金 16% 细边胶囊，状态词着色（安 `success`／平 `ink-dim`／危 `primary`／急 `danger` 且低命数呼吸闪烁），数字退后为 `{colors.muted}` tabular-nums；数值变动以 bump 动画（升绿→复原、降朱→复原 1.8s）报回。
@@ -282,7 +282,7 @@ components:
 - 新增阅读类文字用 `calc(17px * var(--font-scale))`，新增界面 chrome 用固定 rem 字号——两类文字的分界即 font-scale 契约。
 - 印章/择/拟/历这类「落定」记号用 `{typography.seal-glyph}` + `{colors.seal}` 方章形态（3px 角、微旋转、米白字），竖排题字用 `writing-mode: vertical-rl`。
 - 篆刻封印装饰位（aria-hidden 单字，如「終」）允许古体字形，不作为简繁混排缺陷上报；除此装饰位之外的界面文字一律简体（触屏触发词统一「轻触」，集中经 `messages.ts` 单源）。
-- 图上文字必须压 veil 渐变 + text-shadow；浮层必须给 `:focus-visible` 金描边并走 `useModalA11y`。
+- 图上文字必须压 veil 渐变和 text-shadow。弹窗统一使用 `Modal`，控件保留 `:focus-visible` 金描边。
 - 动效走既有语汇：`fadeUp` 入场（backwards，不用 both 钉死 transform）、辉光呼吸（pulse/logoGlow）、仪式级揭晓（fateSpinIn/edReveal ≥0.7s cubic-bezier）；并在 `prefers-reduced-motion` 下验证降级路径（压 0.01ms、旋转豁免、bump 例外保留）。
 - 触屏（`@media (hover: none)`）：hover 才浮现的信息改常显，圆形钮放大到 ≥44px（40 是 WCAG 下限，本项目取 44）。
 

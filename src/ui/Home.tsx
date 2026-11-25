@@ -191,7 +191,7 @@ export function Home({
         </button>
       </div>
 
-      {importError && <p className="error">{importError}</p>}
+      {importError && <p className="error" role="alert">{importError}</p>}
 
       {showGen && (
         <GenerateModal

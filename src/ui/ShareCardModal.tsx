@@ -3,7 +3,7 @@ import type { Scenario } from '../scenarios/schema'
 import type { GameState } from '../engine/types'
 import { drawShareCard, canvasToBlob, type CardAchievement } from './shareCard'
 import { copyImage, downloadBlob, copyText } from './download'
-import { useModalA11y } from './useModalA11y'
+import { Modal } from './Modal'
 import { Lightbox } from './Lightbox'
 import { buildShareUrl, openingIndexOf, ogImageUrl } from './challengeLink'
 import { hookQuestion } from './hookQuestion'
@@ -24,41 +24,46 @@ export function ShareCardModal({
   coverUrl?: string
   onClose: () => void
 }) {
-  const ref = useModalA11y(onClose)
   const [imgUrl, setImgUrl] = useState('')
   const [blob, setBlob] = useState<Blob | null>(null)
   const [err, setErr] = useState(false)
   const [msg, setMsg] = useState('')
   const [zoom, setZoom] = useState(false)
   const aliveRef = useRef(true)
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   // 挂载即生成卡图（drawShareCard 内含配图加载，故异步）
   useEffect(() => {
     aliveRef.current = true
+    let cancelled = false
     let objUrl = ''
     ;(async () => {
       try {
         const canvas = await drawShareCard(sc, st, achievements, coverUrl)
         const b = await canvasToBlob(canvas)
         if (!b) throw new Error('blob')
-        if (!aliveRef.current) return
+        if (cancelled) return
         objUrl = URL.createObjectURL(b)
         setBlob(b)
         setImgUrl(objUrl)
       } catch {
-        if (aliveRef.current) setErr(true)
+        if (!cancelled) setErr(true)
       }
     })()
     return () => {
       aliveRef.current = false
+      cancelled = true
+      clearTimeout(flashTimer.current)
       if (objUrl) URL.revokeObjectURL(objUrl)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const flash = (m: string) => {
+    if (!aliveRef.current) return
     setMsg(m)
-    setTimeout(() => aliveRef.current && setMsg(''), 2200)
+    clearTimeout(flashTimer.current)
+    flashTimer.current = setTimeout(() => setMsg(''), 2200)
   }
 
   const onCopy = async () => {
@@ -82,29 +87,16 @@ export function ShareCardModal({
 
   return (
     <>
-    <div
-      className="modal-backdrop"
-      onClick={onClose}
-      ref={ref}
-      role="dialog"
-      aria-modal="true"
-      aria-label="分享命运卡"
-      tabIndex={-1}
-    >
-      <div className="modal share-modal" onClick={(e) => e.stopPropagation()}>
+    <Modal className="modal share-modal" label="分享命运卡" onClose={onClose}>
         <h3>分享命运卡</h3>
         <div className="share-modal-body">
           <div className="share-preview">
             {err ? (
               <p className="share-err">命运卡生成失败：关闭本窗口再打开即可重新生成；也可先用「复制链接」分享。</p>
             ) : imgUrl ? (
-              <img
-                src={imgUrl}
-                alt="命运卡预览"
-                className="share-preview-img"
-                title="轻触放大查看完整卡面"
-                onClick={() => setZoom(true)}
-              />
+              <button type="button" className="art-button" aria-label="放大命运卡" onClick={() => setZoom(true)}>
+                <img src={imgUrl} alt="命运卡预览" />
+              </button>
             ) : (
               <p className="share-loading">正在生成命运卡…</p>
             )}
@@ -118,7 +110,7 @@ export function ShareCardModal({
                 保存图片 ⤓
               </button>
             </div>
-            {msg && <p className="share-msg" role="status">{msg}</p>}
+            <p className="share-msg" role="status">{msg}</p>
             <div className="share-social">
               <span className="share-social-label">分享链接到</span>
               <div className="share-social-row">
@@ -136,8 +128,7 @@ export function ShareCardModal({
             <button className="ghost share-close" onClick={onClose}>关闭</button>
           </div>
         </div>
-      </div>
-    </div>
+    </Modal>
     {zoom && imgUrl && <Lightbox src={imgUrl} onClose={() => setZoom(false)} />}
     </>
   )
