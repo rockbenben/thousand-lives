@@ -22,12 +22,14 @@ export interface SearchOption {
 export function SearchSelect({
   options,
   value,
+  id,
   onChange,
   placeholder,
   allowCustom = false,
 }: {
   options: readonly SearchOption[]
   value: string
+  id?: string
   onChange: (v: string) => void
   placeholder?: string
   allowCustom?: boolean
@@ -98,10 +100,12 @@ export function SearchSelect({
   }
 
   return (
-    <div className="combo" ref={rootRef}>
+    <div className={allowCustom ? 'combo combo-model' : 'combo'} ref={rootRef}>
       <input
+        id={id}
         value={display}
         placeholder={placeholder}
+        spellCheck={false}
         role="combobox"
         aria-expanded={expanded}
         aria-controls={expanded ? listId : undefined}

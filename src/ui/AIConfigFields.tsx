@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import type { ThinkingLevel } from '../ai/types'
-import { visibleProviderOptions, DEFAULT_PROXY } from '../ai/presets'
+import { visibleProviderOptions, modelOptionsFor, presetResourcesFor, DEFAULT_PROXY } from '../ai/presets'
 import { SearchSelect } from './SearchSelect'
 import { useShowCodingPlans } from './useShowCodingPlans'
 import type { useAIConfig } from './useAIConfig'
@@ -15,64 +15,34 @@ import type { useAIConfig } from './useAIConfig'
  * 各页自己的东西（开局页的模式卡片、弹窗的支线数量滑杆）留在各自文件里。
  */
 export function AIConfigFields({ cfg }: { cfg: ReturnType<typeof useAIConfig> }) {
+  const providerId = useId()
+  const urlId = useId()
+  const keyId = useId()
+  const modelId = useId()
   const proxyId = useId()
   const proxyErrorId = useId()
-  // 当前地址落在哪条建议端点上（只有自定义那一项的端点带文档）
-  const endpointDocs = (cfg.preset.endpoints ?? []).find((ep) => ep.url === cfg.baseURL.trim())?.docs
+  const resources = presetResourcesFor(cfg.preset, cfg.baseURL)
   // 订阅套餐端点默认隐藏（目录 hidden：火山 Coding Plan / 阿里 Token Plan），
   // 高级开关放出；当前选中项始终保留。
   const { show: showCodingPlans, set: setShowCodingPlans } = useShowCodingPlans()
 
   return (
     <>
-      <label>
-        <span className="label-row">
-          服务商（可搜索）
-          {cfg.preset.docs && (
-            <a className="ext" href={cfg.preset.docs} target="_blank" rel="noreferrer">
+      <div className="ai-config-field">
+        <div className="label-row">
+          <label htmlFor={providerId}>服务商</label>
+          {resources?.docs && (
+            <a className="ext" href={resources.docs} target="_blank" rel="noreferrer">
               API 文档 ↗
             </a>
           )}
-        </span>
-        <SearchSelect options={visibleProviderOptions(showCodingPlans, cfg.presetId)} value={cfg.presetId} onChange={cfg.changePreset} placeholder="搜索服务商…" />
-      </label>
-      {/* 极少用的高级开关，还带着「套餐可能被判滥用封号」的风险说明 ——
-          常驻一大行开关加红字说明过于扎眼。折成一行不起眼的小字，展开后才
-          露出开关与风险全文；已开启时 open 跟随状态为 true，免得它被藏住。 */}
-      <details className="hidden-providers-toggle" open={showCodingPlans}>
-        <summary>
-          高级：订阅套餐服务商（Coding Plan / Token Plan）{showCodingPlans ? '· 已开启' : ''}
-        </summary>
-        <div className="hidden-providers-body">
-          <label className="inline-toggle">
-            <input type="checkbox" checked={showCodingPlans} onChange={(e) => setShowCodingPlans(e.target.checked)} />
-            <span>显示订阅套餐服务商</span>
-          </label>
-          <span className="hint">
-            官方文档指明：套餐仅限在 AI 编程工具中交互式使用，在允许范围之外使用套餐的 Base URL 和 API Key 可能被识别为滥用，导致订阅停用或账号 / API Key 封禁。请确认了解风险后再开启。
-          </span>
         </div>
-      </details>
+        <SearchSelect id={providerId} options={visibleProviderOptions(showCodingPlans, cfg.presetId)} value={cfg.presetId} onChange={cfg.changePreset} placeholder="选择或搜索服务商" />
+      </div>
 
-      <label>
-        <span className="label-row">
-          Base URL（可改为代理或区域地址）
-          {/* 自定义那一项底下的每条建议地址背后是一个独立产品（LM Studio /
-              Ollama / LiteLLM…），服务商级的那条文档链接对它没有意义 ——
-              填到哪条就给哪条的文档，用户得先照着它把服务跑起来。 */}
-          {endpointDocs && (
-            <a className="ext" href={endpointDocs} target="_blank" rel="noreferrer">
-              API 文档 ↗
-            </a>
-          )}
-        </span>
-        <input value={cfg.baseURL} onChange={(e) => cfg.changeBaseURL(e.target.value)} placeholder={cfg.preset.baseURL || 'https://api.openai.com/v1'} />
-        {/* 点一下就换地址。原先是 <datalist>：那东西只在聚焦/输入时才浮出建议，
-            等于「有几个可选地址」这件事根本看不见，也点不到 —— 另外两个项目都是
-            可点的芯片行，这里跟上。芯片之外仍留自由输入（自建代理 / 区域地址）。
-            ⚠ 必须排在 <input> 【后面】：没写 for 的 <label> 关联的是它的第一个
-            可标记后代，而芯片是 <button>（可标记）—— 排在前面的话，点一下标题
-            文字就等于点了第一颗芯片，地址被悄悄改掉并落盘，输入框还丢了可访问名称。 */}
+      <div className="ai-config-field">
+        <label htmlFor={urlId}>接口地址（Base URL）</label>
+        <input id={urlId} value={cfg.baseURL} onChange={(e) => cfg.changeBaseURL(e.target.value)} placeholder={cfg.preset.baseURL || 'https://api.openai.com/v1'} spellCheck={false} />
         {(cfg.preset.endpoints?.length ?? 0) > 0 && (
           <div className="chip-list endpoint-chips">
             {cfg.preset.endpoints!.map((ep) => (
@@ -88,30 +58,31 @@ export function AIConfigFields({ cfg }: { cfg: ReturnType<typeof useAIConfig> })
             ))}
           </div>
         )}
-      </label>
+      </div>
 
-      <label>
-        <span className="label-row">
-          API Key{cfg.keyOptional && '（本地服务可留空）'}
-          {cfg.preset.apiKeyUrl && (
-            <a className="ext" href={cfg.preset.apiKeyUrl} target="_blank" rel="noreferrer">
-              获取 Key ↗
+      <div className="ai-config-field">
+        <div className="label-row">
+          <label htmlFor={keyId}>API 密钥{cfg.keyOptional && '（可留空）'}</label>
+          {resources?.apiKeyUrl && (
+            <a className="ext" href={resources.apiKeyUrl} target="_blank" rel="noreferrer">
+              获取密钥 ↗
             </a>
           )}
-        </span>
-        <input type="password" autoComplete="off" value={cfg.apiKey} onChange={(e) => cfg.changeApiKey(e.target.value)} placeholder={cfg.keyOptional ? '本地服务通常不需要' : 'sk-...'} />
-      </label>
+        </div>
+        <input id={keyId} type="password" autoComplete="off" value={cfg.apiKey} onChange={(e) => cfg.changeApiKey(e.target.value)} placeholder={cfg.keyOptional ? undefined : 'sk-...'} />
+      </div>
 
-      <label>
-        模型（可搜索，也可直接输入任意模型名）
+      <div className="ai-config-field">
+        <label htmlFor={modelId}>模型</label>
         <SearchSelect
+          id={modelId}
           allowCustom
-          options={cfg.preset.models.map((m) => ({ value: m }))}
+          options={modelOptionsFor(cfg.preset)}
           value={cfg.model}
           onChange={cfg.changeModel}
-          placeholder={cfg.preset.defaultModel ?? cfg.preset.models[0] ?? '模型名'}
+          placeholder={cfg.preset.models.length ? '选择或输入模型 ID' : '输入模型 ID'}
         />
-      </label>
+      </div>
 
       {cfg.canThink && (
         <label>
@@ -208,6 +179,18 @@ export function AIConfigFields({ cfg }: { cfg: ReturnType<typeof useAIConfig> })
           )}
         </div>
       )}
+      <details className="hidden-providers-toggle">
+        <summary>{showCodingPlans ? '高级选项 · 已显示套餐节点' : '高级选项'}</summary>
+        <div className="hidden-providers-body">
+          <label className="inline-toggle">
+            <input type="checkbox" checked={showCodingPlans} onChange={(e) => setShowCodingPlans(e.target.checked)} />
+            <span>显示订阅套餐节点</span>
+          </label>
+          <span className="hint">
+            套餐仅限在允许的 AI 编程工具中交互式使用。超出范围可能导致订阅停用或账号、密钥被封禁。
+          </span>
+        </div>
+      </details>
     </>
   )
 }

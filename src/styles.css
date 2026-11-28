@@ -1253,12 +1253,12 @@ html { scrollbar-color: var(--line-strong) transparent; }
 .proxy-block { margin-top: 14px; }
 .proxy-block .hint { margin-bottom: var(--sp-xs); }
 /* 订阅套餐高级开关：极少用、又带着滥用封号的风险说明 —— 默认折成一行不起眼
-   的小字（比正文小一号、弱化色），展开后才露出开关与风险全文；开启后 React
-   会把 open 置真，状态不会被藏住。风险说明只在展开后出现，保留警示色。 */
-.hidden-providers-toggle { margin-top: var(--sp-xxs); }
+   的小字（比正文小一号、弱化色），展开后才露出开关与风险全文。 */
+.hidden-providers-toggle { margin-block: var(--sp-sm); }
 .hidden-providers-toggle > summary {
   cursor: pointer; user-select: none; list-style: none;
   color: var(--muted); font-size: 0.8rem;
+  min-height: 24px;
 }
 .hidden-providers-toggle > summary::-webkit-details-marker { display: none; }
 .hidden-providers-toggle > summary::before { content: '▸ '; font-size: 0.75em; }
@@ -1313,8 +1313,10 @@ html { scrollbar-color: var(--line-strong) transparent; }
    段落型正文不用它（长文本上 balance 会被浏览器放弃，且没必要） */
 .hint, details > summary, .share-social-label { text-wrap: balance; }
 
-.label-row { display: flex; justify-content: space-between; align-items: baseline; }
-a.ext { color: var(--gold); font-size: 0.85rem; text-decoration: none; white-space: nowrap; }
+.ai-config-field { margin: 14px 0; }
+.ai-config-field label { margin: 0; }
+.label-row { display: flex; flex-wrap: wrap; column-gap: var(--sp-xs); justify-content: space-between; align-items: baseline; }
+a.ext { color: var(--gold); font-size: 0.85rem; text-decoration: underline; white-space: nowrap; }
 a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
 
 /* SearchSelect */
@@ -1335,6 +1337,8 @@ a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
 .combo-item.active { background: var(--ink-6); }
 .combo-item.selected { color: var(--cinnabar-bright); }
 .combo-hint { color: var(--muted); font-size: 0.8rem; white-space: nowrap; }
+.combo-model .combo-item { display: block; overflow-wrap: anywhere; }
+.combo-model .combo-hint { display: block; white-space: normal; }
 /* 分组标题：不可选，只做视觉分隔。首个之外的上方留白，避免和上一组挤在一起 */
 .combo-group {
   padding: var(--sp-xs) 10px var(--sp-xxs); color: var(--muted); font-size: 0.75rem; letter-spacing: 0.08em;

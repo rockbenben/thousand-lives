@@ -1,9 +1,28 @@
 import { describe, it, expect } from 'vitest'
-import { PRESETS, PRESET_GROUPS, providerOptions, visibleProviderOptions, isHiddenPreset, matchPreset, findPreset, thinkingWireFor, supportsThinking, needsProxy, keyOptional, canDisableThinking, clampThinkingLevel, isBinaryThinkingModel, selectableThinkingLevels, thinkingSelectValue, proxyWouldServe, isBuiltinProxy, DEFAULT_PROXY } from './presets'
+import { PRESETS, PRESET_GROUPS, providerOptions, visibleProviderOptions, isHiddenPreset, matchPreset, findPreset, modelOptionsFor, presetResourcesFor, thinkingWireFor, supportsThinking, needsProxy, keyOptional, canDisableThinking, clampThinkingLevel, isBinaryThinkingModel, selectableThinkingLevels, thinkingSelectValue, proxyWouldServe, isBuiltinProxy, DEFAULT_PROXY } from './presets'
 import { THINKING_MAX_TOKENS } from './adapters'
 import { PROVIDER_CATALOG } from './providerCatalog.generated'
 
 describe('PRESETS', () => {
+  it('模型候选显示厂商名称与 ID，并保留目录顺序', () => {
+    const preset = findPreset('deepseek')!
+    const options = modelOptionsFor(preset)
+    expect(options.map((option) => option.value)).toEqual(preset.models)
+    expect(options).toContainEqual({ value: 'deepseek-flash', label: 'DeepSeek Flash', hint: 'deepseek-flash' })
+    expect(modelOptionsFor(findPreset('llm')!)).toEqual([])
+  })
+
+  it('文档与密钥入口跟随实际地址，独立端点用自己的文档', () => {
+    const deepseek = findPreset('deepseek')!
+    expect(presetResourcesFor(deepseek, deepseek.baseURL + '/')).toEqual({
+      docs: deepseek.docs, apiKeyUrl: deepseek.apiKeyUrl,
+    })
+    expect(presetResourcesFor(deepseek, 'https://gateway.example/v1')).toBeUndefined()
+    const custom = findPreset('llm')!
+    const ollama = custom.endpoints!.find((entry) => entry.label === 'Ollama')!
+    expect(presetResourcesFor(custom, ollama.url)).toEqual({ docs: ollama.docs, apiKeyUrl: undefined })
+  })
+
   it('id 唯一', () => {
     const ids = PRESETS.map((p) => p.id)
     expect(new Set(ids).size).toBe(ids.length)

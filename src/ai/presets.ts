@@ -421,6 +421,23 @@ export function findPreset(id: string | undefined): ProviderPreset | undefined {
   return PRESETS.find((p) => p.id === id)
 }
 
+export function modelOptionsFor(preset: ProviderPreset) {
+  const names = new Map(findProvider(preset.id)?.models.map((model) => [model.id, model.name]))
+  return preset.models.map((id) => {
+    const label = names.get(id) ?? id
+    return { value: id, label, hint: label === id ? undefined : id }
+  })
+}
+
+/** 链接跟着正在使用的地址走，独立端点优先用自己的文档。 */
+export function presetResourcesFor(preset: ProviderPreset, baseURL: string) {
+  const url = baseURL.trim().replace(/\/+$/, '')
+  if (!url) return undefined
+  const endpoint = preset.endpoints?.find((entry) => entry.url === url)
+  if (!endpoint && url !== preset.baseURL) return undefined
+  return { docs: endpoint?.docs ?? preset.docs, apiKeyUrl: preset.apiKeyUrl }
+}
+
 /**
  * 未列出的 SKU 命中的【条件形态】规则（目前只有 Claude 有，按模型名判代）。
  *
