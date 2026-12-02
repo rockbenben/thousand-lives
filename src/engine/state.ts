@@ -3,7 +3,7 @@ import {
   parseCondition,
   evalCondition,
   conditionImplies,
-  conditionSatisfiable,
+  regionImplies,
   regionOf,
   regionEmpty,
   regionCoveredBy,
@@ -197,27 +197,29 @@ export function uncollectableEndings(sc: Scenario): { tone: string; condition: s
       if (c.endTone) granted.add(c.endTone)
       for (const o of c.outcomes ?? []) if (o.endTone) granted.add(o.endTone)
     }
-  const parsed = sc.endings.map((e, i) => ({ e, i, cond: parseCondition(e.condition) }))
+  const parsed = sc.endings.map((e, i) => {
+    const cond = parseCondition(e.condition)
+    return { e, i, cond, region: regionOf(cond) }
+  })
+  const openingFlags = (sc.openings ?? []).flatMap((o) => o.flag ? [o.flag] : [])
   const partsOf = (c: Condition) => (c.kind === 'and' ? c.parts : [c])
   const out: { tone: string; condition: string; why: string }[] = []
   for (const x of parsed) {
     if (granted.has(x.e.tone) || isHiddenSentinel(sc, x.e.condition)) continue
-    if (!conditionSatisfiable(x.cond, caps)) {
+    if (regionEmpty(x.region, caps)) {
       out.push({ tone: x.e.tone, condition: x.e.condition, why: '条件恒空（超出属性钳位区间）' })
       continue
     }
-    const openingFlags = (sc.openings ?? []).map((o) => o.flag).filter(Boolean) as string[]
     if (!openingFlags.length) continue
     // 能顶掉 x 的候选：严格更具体者（引擎取最具体），或互不蕴含而数组更靠前者（并列取先后）。
     // 比 x 更宽的结局无论先后都抢不过 x，故排除。
     const thieves = parsed
       .filter((d) => {
         if (d === x) return false
-        const dStricter = conditionImplies(d.cond, x.cond) && !conditionImplies(x.cond, d.cond)
-        const tied = !conditionImplies(d.cond, x.cond) && !conditionImplies(x.cond, d.cond)
-        return dStricter || (tied && d.i < x.i)
+        if (regionImplies(x.region, d.region)) return false
+        return d.i < x.i || regionImplies(d.region, x.region)
       })
-      .map((d) => regionOf(d.cond))
+      .map((d) => d.region)
     if (!thieves.length) continue
     // 每局必然携带自己开局的那枚印记；逐开局验证 x 的整片满足域是否被这些候选的并集盖住
     // （单条盖不住不算数——常见形态是几条分段合起来盖死，如 art 70~84 归变体、85+ 归另一条）

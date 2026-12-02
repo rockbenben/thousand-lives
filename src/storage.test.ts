@@ -9,6 +9,7 @@ import {
 import { wasteland } from './scenarios/wasteland'
 import { builtinScenarios } from './scenarios'
 import { initState } from './engine/state'
+import { loadCollection } from './collection'
 import type { AIConfig } from './ai/types'
 
 const store = new Map<string, string>()
@@ -312,6 +313,52 @@ describe('存档版本作废', () => {
 })
 
 describe('ending gallery', () => {
+  it('首页、图鉴与成就共用可收集基调，旧名和重复记录不会提前解锁集齐', () => {
+    const empty = loadCollection()
+    const { scenario, tones } = empty.entries[0]
+    const saved = [...tones.slice(1), tones[1], '旧版已移除的基调']
+    store.set('tl.endings', JSON.stringify({ [scenario.id]: saved }))
+    const reads = vi.spyOn(localStorage, 'getItem')
+    try {
+      const progress = loadCollection()
+      expect(reads.mock.calls.filter(([key]) => key === 'tl.endings')).toHaveLength(1)
+      expect(progress.endingsTotal).toBe(empty.endingsTotal)
+      expect(progress.endingsSeen).toBe(tones.length - 1)
+      expect(progress.entries[0].seen).toEqual(tones.slice(1))
+      expect(progress.achievements.find((a) => a.id === `complete-${scenario.id}`)?.done).toBe(false)
+      recordEnding(scenario.id, tones[0])
+      const updated = loadCollection()
+      expect(updated.achievements.find((a) => a.id === `complete-${scenario.id}`)?.done).toBe(true)
+      expect(seenEndings(scenario.id)).toContain('旧版已移除的基调')
+    } finally {
+      reads.mockRestore()
+    }
+  })
+
+  it('重新导入同 id 剧本时按新定义显示，实际经历的兜底结局仍有对应格子', () => {
+    const custom = { ...wasteland, id: 'my-custom', endings: [{ condition: 'maxTurns', tone: '旧结局' }] }
+    recordEnding(custom.id, '旧结局')
+    recordEnding(custom.id, '落幕')
+    expect(loadCollection([custom]).entries.at(-1)?.seen).toEqual(['旧结局', '落幕'])
+    const revised = { ...custom, endings: [{ condition: 'maxTurns', tone: '新结局' }] }
+    const next = loadCollection([revised])
+    expect(next.entries.at(-1)?.tones).toContain('新结局')
+    expect(next.entries.at(-1)?.seen).toEqual(['落幕'])
+    expect(next.endingsSeen).toBe(0)
+  })
+
+  it('见过预设开局清单之外的具名结局后，图鉴补入对应格子', () => {
+    const empty = loadCollection()
+    const spy = empty.entries.find((e) => e.scenario.id === 'spy')!
+    const tone = '隐蔽战线·无名英雄'
+    expect(spy.tones).not.toContain(tone)
+    recordEnding('spy', tone)
+    const collected = loadCollection()
+    expect(collected.entries.find((e) => e.scenario.id === 'spy')).toMatchObject({ seen: [tone] })
+    expect(collected.endingsSeen).toBe(1)
+    expect(collected.endingsTotal).toBe(empty.endingsTotal + 1)
+  })
+
   it('重开已完成的存档只恢复图鉴，刚完成的对局才增加统计', () => {
     recordEnding('wasteland', '获救', { rating: 'S', local: true })
     recordEnding('wasteland', '获救')

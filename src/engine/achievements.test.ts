@@ -21,6 +21,28 @@ describe('computeAchievements', () => {
     expect(done('first', a)).toBe(true)
   })
 
+  it('第一局通关自创剧本也能解锁「初入千世」', () => {
+    const a = computeAchievements({
+      scenarios: [{ id: 'a', seen: 0, total: 2 }],
+      stats: { ...noStats, runs: 1, customCleared: true },
+    })
+    expect(done('first', a)).toBe(true)
+    expect(done('all-scenarios', a)).toBe(false)
+  })
+
+  it('跨三个剧本的 S 级可含自创剧本，全剧本 S 级须逐个匹配图鉴', () => {
+    const scenarios = ['a', 'b', 'c'].map((id) => ({ id, seen: 1, total: 2 }))
+    const ranks = (sRankScenarios: string[]) =>
+      computeAchievements({ scenarios, stats: { ...noStats, sRankScenarios } })
+    const partial = ranks(['a', 'a', 'b', 'custom'])
+    expect(done('master-3', partial)).toBe(true)
+    expect(done('master-3', ranks(['a', 'a', 'b']))).toBe(false)
+    expect(partial.find((a) => a.id === 'master-all')).toMatchObject({
+      done: false, progress: { cur: 2, total: 3 },
+    })
+    expect(done('master-all', ranks(['c', 'custom', 'b', 'a']))).toBe(true)
+  })
+
   it('阅尽千道：每个剧本都通关', () => {
     const all = computeAchievements({
       scenarios: [

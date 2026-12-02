@@ -10,27 +10,16 @@ import { achievementImage } from './achievementArt'
 import { Memoir } from './Memoir'
 import { Lightbox } from './Lightbox'
 import { chat, friendlyError, isAbortError } from '../ai/client'
-import { loadConfig, recordEnding, seenEndings, loadStats, type SaveGame } from '../storage'
+import { loadConfig, recordEnding, type SaveGame } from '../storage'
 import { msg } from './messages'
 import { copyText } from './download'
 import type { Scenario } from '../scenarios/schema'
 import { builtinScenarios } from '../scenarios'
-import { computeAchievements } from '../engine/achievements'
-import { achievementConfig } from '../scenarios/achievementConfig'
-import { reachableEndingTones } from '../engine/state'
+import { loadCollection } from '../collection'
 
 // 当前已解锁成就（用于分享卡），需在 recordEnding 之后调用以包含本局
 function unlockedAchievements() {
-  return computeAchievements({
-    scenarios: builtinScenarios.map((sc) => ({
-      id: sc.id,
-      seen: new Set(seenEndings(sc.id)).size,
-      total: reachableEndingTones(sc).length,
-    })),
-    stats: loadStats(),
-    seenTones: Object.fromEntries(builtinScenarios.map((sc) => [sc.id, seenEndings(sc.id)])),
-    achConfig: achievementConfig,
-  }).filter((a) => a.done)
+  return loadCollection().achievements.filter((a) => a.done)
 }
 
 export function EndingScreen({

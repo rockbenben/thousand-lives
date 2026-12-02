@@ -60,6 +60,8 @@ export function computeAchievements({ scenarios, stats, seenTones = {}, achConfi
   const clearedScenarios = scenarios.filter((x) => x.seen > 0).length
   const completedCount = scenarios.filter((x) => x.total > 0 && x.seen >= x.total).length
   const n = scenarios.length
+  const sRankIds = new Set(stats.sRankScenarios)
+  const mastered = scenarios.filter((sc) => sRankIds.has(sc.id)).length
   const ALL_RANKS = ['S', 'A', 'B', 'C', 'D']
   const hasAllRanks = ALL_RANKS.every((r) => stats.ratings.includes(r))
 
@@ -96,7 +98,7 @@ export function computeAchievements({ scenarios, stats, seenTones = {}, achConfi
     })
 
   const all: Omit<Achievement, 'group'>[] = [
-    { id: 'first', name: '初入千世', desc: '完成第一段人生', icon: '🌱', done: totalSeen >= 1 },
+    { id: 'first', name: '初入千世', desc: '完成第一段人生', icon: '🌱', done: stats.runs > 0 || totalSeen > 0 },
     ...perScenario,
     {
       id: 'runs-10', name: '江湖阅历', desc: '累计游玩 10 局', icon: '🎲',
@@ -174,11 +176,11 @@ export function computeAchievements({ scenarios, stats, seenTones = {}, achConfi
     { id: 'creator', name: '自成一界', desc: '通关一个生成或导入的剧本', icon: '🪶', done: stats.customCleared },
     {
       id: 'master-3', name: '通才', desc: '在 3 个不同剧本取得 S 级评价', icon: '🎓',
-      done: stats.sRankScenarios.length >= 3, progress: count(stats.sRankScenarios.length, 3),
+      done: sRankIds.size >= 3, progress: count(sRankIds.size, 3),
     },
     {
       id: 'master-all', name: '全能宗师', desc: '在每个剧本都取得过 S 级评价', icon: '🏆',
-      done: n > 0 && stats.sRankScenarios.length >= n, progress: count(stats.sRankScenarios.length, n),
+      done: n > 0 && mastered === n, progress: count(mastered, n),
     },
     { id: 'local-clear', name: '白手起家', desc: '用免 Key 本地模式通关', icon: '🔌', done: stats.anyLocal },
     { id: 'ai-clear', name: '神机妙算', desc: '用 AI 模式通关', icon: '🤖', done: stats.anyAi },

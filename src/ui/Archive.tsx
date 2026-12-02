@@ -1,25 +1,20 @@
 import { cssVars } from '../utils/cssVars'
 import { useRef, useState } from 'react'
 import { msg } from './messages'
-import { builtinScenarios } from '../scenarios'
+import { loadCollection } from '../collection'
 import {
   listSlots,
   deleteSlot,
   parseSaveFile,
   exportSaveString,
-  seenEndings,
-  loadStats,
   type SaveGame,
   type SaveSlot,
 } from '../storage'
 import {
-  computeAchievements,
   ACH_GROUP_LABELS,
   ACH_GROUP_ORDER,
   type Achievement,
 } from '../engine/achievements'
-import { achievementConfig } from '../scenarios/achievementConfig'
-import { reachableEndingTones } from '../engine/state'
 import { hasEndingArt } from './endingArt'
 import { downloadText, safeFilename } from './download'
 import { endingImage, endingTile } from './endingArt'
@@ -77,22 +72,8 @@ export function Archive({
     }
   }
 
-  const achievements = computeAchievements({
-    scenarios: builtinScenarios.map((sc) => ({
-      id: sc.id,
-      seen: new Set(seenEndings(sc.id)).size,
-      total: reachableEndingTones(sc).length,
-    })),
-    stats: loadStats(),
-    seenTones: Object.fromEntries(builtinScenarios.map((sc) => [sc.id, seenEndings(sc.id)])),
-    achConfig: achievementConfig,
-  })
+  const { entries, endingsSeen, endingsTotal, achievements } = loadCollection()
   const unlocked = achievements.filter((a) => a.done).length
-  const galleryDone = builtinScenarios.reduce(
-    (s, sc) => s + new Set(seenEndings(sc.id)).size,
-    0,
-  )
-  const galleryTotal = builtinScenarios.reduce((s, sc) => s + reachableEndingTones(sc).length, 0)
 
   // 单枚勋章：已得→鎏金徽章（可放大）；未得有图→朱砂封印下的剪影；进度类附鎏金进度条
   const renderAch = (a: Achievement) => {
@@ -160,7 +141,7 @@ export function Archive({
           成就<span className="tab-num">{unlocked}/{achievements.length}</span>
         </button>
         <button className={tab === 'gallery' ? 'active' : ''} onClick={() => setTab('gallery')}>
-          结局图鉴<span className="tab-num">{galleryDone}/{galleryTotal}</span>
+          结局图鉴<span className="tab-num">{endingsSeen}/{endingsTotal}</span>
         </button>
       </div>
 
@@ -246,10 +227,8 @@ export function Archive({
 
       {tab === 'gallery' && (
         <section className="gallery">
-          {builtinScenarios.map((sc) => {
-            const tones = reachableEndingTones(sc)
-            const seen = new Set(seenEndings(sc.id))
-            const got = tones.filter((t) => seen.has(t)).length
+          {entries.map(({ scenario: sc, tones, seen }) => {
+            const got = seen.length
             const pct = tones.length ? Math.round((got / tones.length) * 100) : 0
             const complete = got >= tones.length && tones.length > 0
             return (
@@ -268,7 +247,7 @@ export function Archive({
                 </div>
                 <div className="gal-grid">
                   {tones.map((t, i) => {
-                    if (!seen.has(t)) {
+                    if (!seen.includes(t)) {
                       return (
                         <div key={i} className="gal-tile locked" aria-label="尚未解锁的结局">
                           <span className="gal-tile-seal-mark" aria-hidden="true">封</span>

@@ -9,12 +9,8 @@ import {
   loadCustomScenarios,
   addCustomScenario,
   loadSave,
-  seenEndings,
-  loadStats,
 } from '../storage'
-import { computeAchievements } from '../engine/achievements'
-import { achievementConfig } from '../scenarios/achievementConfig'
-import { reachableEndingTones } from '../engine/state'
+import { loadCollection } from '../collection'
 import { covers, coverThumbs } from './covers'
 import { GenerateModal } from './GenerateModal'
 
@@ -37,21 +33,7 @@ export function Home({
   const [showGen, setShowGen] = useState(false)
 
   // 收集进度（首页露出留存钩子）：累计解锁结局数 / 总数、已得成就数 / 总数
-  const endingsTotal = builtinScenarios.reduce((s, sc) => s + reachableEndingTones(sc).length, 0)
-  const endingsSeen = builtinScenarios.reduce(
-    (s, sc) => s + new Set(seenEndings(sc.id)).size,
-    0,
-  )
-  const achievements = computeAchievements({
-    scenarios: builtinScenarios.map((sc) => ({
-      id: sc.id,
-      seen: new Set(seenEndings(sc.id)).size,
-      total: reachableEndingTones(sc).length,
-    })),
-    stats: loadStats(),
-    seenTones: Object.fromEntries(builtinScenarios.map((sc) => [sc.id, seenEndings(sc.id)])),
-    achConfig: achievementConfig,
-  })
+  const { entries, endingsTotal, endingsSeen, achievements } = loadCollection(custom)
   const achDone = achievements.filter((a) => a.done).length
   // 刻盘只是定性提示：1/388 仅 0.26%（不到 1°），肉眼等于空环；非零时给 1% 的最小可见弧
   const endingsPct = endingsTotal ? (endingsSeen / endingsTotal) * 100 : 0
@@ -139,14 +121,12 @@ export function Home({
       )}
 
       <div className="scenario-grid">
-        {[...builtinScenarios, ...custom].map((sc, i) => {
+        {entries.map(({ scenario: sc, tones, seen }, i) => {
           const cover = covers[sc.id]
           // 卡片用方形缩略图：卡片只画 252px，封面要铺满 1440px 的 VN 幕布，
           // 整张封面进卡片等于首屏多下 1.7MB 的看不见的像素
           const cardArt = coverThumbs[sc.id] || cover
-          const total = reachableEndingTones(sc).length
-          const seen = new Set(seenEndings(sc.id)).size
-          const pct = total ? Math.round((seen / total) * 100) : 0
+          const pct = tones.length ? Math.round((seen.length / tones.length) * 100) : 0
           return (
             <button
               key={sc.id}
@@ -170,8 +150,8 @@ export function Home({
               {sc.genre && <span className="scenario-genre">{sc.genre}</span>}
               <span className="scenario-title">{sc.title}</span>
               <span className="scenario-intro">{sc.intro}</span>
-              {seen > 0 && <span className="card-seen">已历 {seen}/{total} 结局</span>}
-              {seen > 0 && (
+              {seen.length > 0 && <span className="card-seen">已历 {seen.length}/{tones.length} 结局</span>}
+              {seen.length > 0 && (
                 <span className="card-meter" aria-hidden="true">
                   <span className="card-meter-fill" style={cssVars({ '--fill': `${pct}%` })} />
                 </span>

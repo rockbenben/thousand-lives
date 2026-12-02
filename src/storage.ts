@@ -297,12 +297,12 @@ export function deleteSlot(id: string): void {
 
 type EndingLog = Record<string, string[]>
 
-function readEndingLog(): EndingLog {
+export function readEndingLog(): EndingLog {
   try {
     const raw = localStorage.getItem(ENDINGS_KEY)
     if (!raw) return {}
     const o = JSON.parse(raw) as EndingLog
-    return o && typeof o === 'object' ? o : {}
+    return o && typeof o === 'object' && !Array.isArray(o) ? o : {}
   } catch {
     return {}
   }
@@ -356,8 +356,7 @@ export function recordEnding(
   }
 }
 
-export function seenEndings(scenarioId: string): string[] {
-  const log = readEndingLog()
+export function seenEndings(scenarioId: string, log = readEndingLog()): string[] {
   return Array.isArray(log[scenarioId]) ? log[scenarioId] : []
 }
 

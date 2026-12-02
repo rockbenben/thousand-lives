@@ -61,45 +61,17 @@ export function conditionAttrs(c: Condition): string[] {
   return clauses.flatMap((p) => (p.kind === 'cmp' && p.attr !== 'turn' ? [p.attr] : []))
 }
 
-// 把条件归一为各维度约束集合，用于「蕴含/区域包含」判断。
-type Norm = { mt: boolean; ge: Map<string, number>; le: Map<string, number>; hasReq: Set<string>; hasNeg: Set<string> }
-function normalize(c: Condition): Norm {
-  const n: Norm = { mt: false, ge: new Map(), le: new Map(), hasReq: new Set(), hasNeg: new Set() }
-  for (const p of c.kind === 'and' ? c.parts : [c]) {
-    if (p.kind === 'maxTurns') n.mt = true
-    else if (p.kind === 'cmp') {
-      if (p.op === '>=') n.ge.set(p.attr, Math.max(n.ge.get(p.attr) ?? -Infinity, p.value))
-      else n.le.set(p.attr, Math.min(n.le.get(p.attr) ?? Infinity, p.value))
-    } else if (p.kind === 'has') (p.neg ? n.hasNeg : n.hasReq).add(p.flag)
-  }
-  return n
-}
-
 // a 成立则 b 必成立（a 的满足区域 ⊆ b）——即 a「至少和 b 一样严格」。保守可靠（只认必要条件，不会误判蕴含）。
 // 用途：结局择优——满足的结局里取「最具体」者（不被更严结局严格蕴含者），使数组顺序不再造成遮蔽。
 export function conditionImplies(a: Condition, b: Condition): boolean {
-  const A = normalize(a)
-  const B = normalize(b)
-  if (B.mt && !A.mt) return false
-  for (const [k, v] of B.ge) if (!(A.ge.has(k) && A.ge.get(k)! >= v)) return false
-  for (const [k, v] of B.le) if (!(A.le.has(k) && A.le.get(k)! <= v)) return false
-  for (const f of B.hasReq) if (!A.hasReq.has(f)) return false
-  for (const f of B.hasNeg) if (!A.hasNeg.has(f)) return false
-  return true
+  return regionImplies(regionOf(a), regionOf(b))
 }
 
 // 条件的满足域是否非空。属性钳在 [0, max]（见 state.clampEffects），`turn`/已完成回合数亦不为负，
 // 故 `attr<=负数`、`attr>max`、同一属性上下界交叉、印记既要又要，都使该结局在任何状态下都不成立。
 // caps 传该剧本各属性的上限；未收录的键（如伪属性 turn）按无上界处理。
 export function conditionSatisfiable(c: Condition, caps: Record<string, number> = {}): boolean {
-  const n = normalize(c)
-  for (const f of n.hasReq) if (n.hasNeg.has(f)) return false
-  for (const k of [...n.ge.keys(), ...n.le.keys()]) {
-    const lo = Math.max(0, n.ge.get(k) ?? 0)
-    const hi = Math.min(n.le.get(k) ?? Infinity, caps[k] ?? Infinity)
-    if (lo > hi) return false
-  }
-  return true
+  return !regionEmpty(regionOf(c), caps)
 }
 
 // ── 区域覆盖：判断「目标域是否被若干子域的并集穷尽」 ─────────────────────────────
@@ -184,18 +156,24 @@ const regionKey = (r: Region) =>
   ].join('|')
 
 // 列出所有能把 t 切一刀的候选：每个候选子域上，凡 t 尚未跟上的约束轴都产生一次二分。
-function splitsOf(t: Region, parts: Region[]): [Region, Region][] {
-  const out: [Region, Region][] = []
+function* splitsOf(t: Region, parts: Region[]): Generator<[Region, Region]> {
   for (const p of parts) {
-    for (const [k, v] of p.le) if (!(t.le.has(k) && t.le.get(k)! <= v)) out.push([withBounds(t, [], [[k, v]]), withBounds(t, [[k, v + 1]], [])])
-    for (const [k, v] of p.ge) if (!(t.ge.has(k) && t.ge.get(k)! >= v)) out.push([withBounds(t, [[k, v]], []), withBounds(t, [], [[k, v - 1]])])
-    for (const f of p.hasReq) if (!t.hasReq.has(f) && !t.hasNeg.has(f)) out.push([withBounds(t, [], [], { req: f }), withBounds(t, [], [], { neg: f })])
-    for (const f of p.hasNeg) if (!t.hasNeg.has(f) && !t.hasReq.has(f)) out.push([withBounds(t, [], [], { neg: f }), withBounds(t, [], [], { req: f })])
+    for (const [k, v] of p.le) {
+      if (!(t.le.has(k) && t.le.get(k)! <= v)) yield [withBounds(t, [], [[k, v]]), withBounds(t, [[k, v + 1]], [])]
+    }
+    for (const [k, v] of p.ge) {
+      if (!(t.ge.has(k) && t.ge.get(k)! >= v)) yield [withBounds(t, [[k, v]], []), withBounds(t, [], [[k, v - 1]])]
+    }
+    for (const f of p.hasReq) {
+      if (!t.hasReq.has(f) && !t.hasNeg.has(f)) yield [withBounds(t, [], [], { req: f }), withBounds(t, [], [], { neg: f })]
+    }
+    for (const f of p.hasNeg) {
+      if (!t.hasNeg.has(f) && !t.hasReq.has(f)) yield [withBounds(t, [], [], { neg: f }), withBounds(t, [], [], { req: f })]
+    }
     if (p.mt !== 0 && t.mt === 0)
-      out.push([
+      yield [
         { ...t, mt: p.mt },
         { ...t, mt: p.mt === 1 ? 2 : 1 },
-      ])
+      ]
   }
-  return out
 }
