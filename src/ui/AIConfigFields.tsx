@@ -94,6 +94,7 @@ export function AIConfigFields({ cfg }: { cfg: ReturnType<typeof useAIConfig> })
                 省下了推理的钱，账单上并没有。
                 选项只留一个词、代价说明放到下面那行 —— 与上游同一分工，下拉保持
                 可扫读。 */}
+            {cfg.isCustomModel && <option value="auto">自动（跟随模型默认）</option>}
             <option value="off">{cfg.canDisableThinking ? '关闭（更快更省）' : '最低'}</option>
             {/* 二元型号（线上三档同一份 body）只给一个「开」—— 摆低/中/高是骗人：
                 拨哪个跑的都是同一份，拨「低」以为省了 token 其实没省。
@@ -107,7 +108,9 @@ export function AIConfigFields({ cfg }: { cfg: ReturnType<typeof useAIConfig> })
               ))
             )}
           </select>
-          {!cfg.canDisableThinking && (
+          {cfg.thinkingLevelValue === 'auto' ? (
+            <span className="hint">自定义模型默认「自动」：不发送思考参数，跟随模型默认；可按需切为关闭/最低或指定档位。</span>
+          ) : !cfg.canDisableThinking && (
             <span className="hint">该服务商不支持关闭思考——选「最低」发的是它自己的最低推理档，仍会推理、仍会计费。调高通常更准确，但更慢、更耗额度。</span>
           )}
         </label>

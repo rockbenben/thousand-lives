@@ -296,6 +296,25 @@ function isRealOff(wire: Record<string, unknown>): boolean {
  * （真关了）—— 拿 provider 级的一个布尔值说话，两个方向都会说错。
  * 不给 model 时（只知道服务商）退回 provider 级判据。
  */
+/** 手填且不在该服务商目录清单里的 SKU。 */
+export function isCustomModel(presetId: string | undefined, model: string): boolean {
+  const trimmed = model.trim()
+  if (!trimmed || !presetId) return false
+  const p = findProvider(presetId)
+  if (!p) return false
+  return !p.models.some((m) => m.id === trimmed)
+}
+
+function resolveWire(p: CatalogProvider, model?: string) {
+  const trimmed = model?.trim() ?? ''
+  const listed = trimmed ? p.models.find((m) => m.id === trimmed) : undefined
+  if (listed) return listed.thinkingWire
+  const rule = trimmed ? wireIfFor(p, trimmed) : undefined
+  if (rule) return rule.wire
+  return p.protocol === 'anthropic' ? undefined : p.thinkingWire
+}
+
+/** 选「关」时这个型号是不是【真的不思考】。 */
 export function canDisableThinking(presetId: string | undefined, model?: string): boolean {
   const p = presetId ? findProvider(presetId) : undefined
   if (!p) return true // 目录里没有的本地条目按「能关」处理
@@ -311,7 +330,7 @@ export function canDisableThinking(presetId: string | undefined, model?: string)
   return false
 }
 
-/** 我们能存能发的三档（ThinkingLevel 只有 off + 这三档）。 */
+/** 我们能存能发的三档（ThinkingLevel 只有 auto/off + 这三档）。 */
 const LEVELS = ['low', 'medium', 'high'] as const
 
 /**
@@ -337,11 +356,10 @@ export function selectableThinkingLevels(presetId: string | undefined, model?: s
  *
  * 换型号后存的值可能落在新型号的集合之外（Kimi K3 没有 medium：存的 medium 落到
  * low，线上也发 low）⇒ 界面要显示钳后的值，不是存的那个。
- * 'off' 不钳：关不掉的那一家，「关」在他们的线格式里就是「最低档」，由
- * canDisableThinking 决定标签写「关闭」还是「最低」。
+ * 'auto' / 'off' 不钳。
  */
 export function clampThinkingLevel(presetId: string | undefined, model: string | undefined, level: ThinkingLevel): ThinkingLevel {
-  if (level === 'off' || !model) return level
+  if (level === 'auto' || level === 'off' || !model) return level
   const levels = selectableThinkingLevels(presetId, model)
   if (levels.includes(level)) return level
   const idx = LEVELS.indexOf(level as (typeof LEVELS)[number])
@@ -352,17 +370,13 @@ export function clampThinkingLevel(presetId: string | undefined, model: string |
 /**
  * 这一支是不是【二元】—— 线上三档发出去的 body 完全相同 ⇒ 档位是摆设。
  *
- * 判据直接看目录给的形态：low/medium/high 三槽一样 ⇒ 分不了档（deepseek 把所有档
- * 都发成 high、moonshot 的 k2.6 三档同一个 thinking:{type}）。摆出三档就是骗人：
- * 用户拨「低」以为省了 token，实际跑的是同一份。
- * ⚠ 这条不需要目录另外下发标记 —— 形态本身就说清了。
+ * 判据直接看目录给的形态（包含手填型号命中的 thinkingWireIf 规则）：
+ * low/medium/high 三槽一样 ⇒ 分不了档。
  */
 export function isBinaryThinkingModel(presetId: string | undefined, model?: string): boolean {
   const p = presetId ? findProvider(presetId) : undefined
-  const sku = p && model ? p.models.find((m) => m.id === model) : undefined
-  // 清单内用它自己那份（没有形态 = 压根不发思考参数，不算二元）；
-  // 清单外退到 provider 级形态 —— 手填的 id 在那一档上同样是摆设。
-  const wire = sku ? sku.thinkingWire : p?.thinkingWire
+  if (!p) return false
+  const wire = resolveWire(p, model)
   if (!wire) return false
   const slots = (['low', 'medium', 'high'] as const).map((l) => JSON.stringify(wire[l] ?? null))
   return slots[0] === slots[1] && slots[1] === slots[2]
@@ -371,10 +385,11 @@ export function isBinaryThinkingModel(presetId: string | undefined, model?: stri
 /**
  * 下拉显示的那一档。
  *
- * 'on' 是【显示用】的值（二元型号只有一个「开」）；真关不掉的那几家，关掉的标签
- * 由 canDisableThinking 决定写「关闭」还是「最低」。
+ * 'on' 是【显示用】的值（二元型号只有一个「开」）；'auto' 仅对手填模型保留，
+ * 存量 'auto' 落到在册模型时归一成 'off'。
  */
-export function thinkingSelectValue(presetId: string | undefined, model: string | undefined, level: ThinkingLevel): 'off' | 'on' | ThinkingLevel {
+export function thinkingSelectValue(presetId: string | undefined, model: string | undefined, level: ThinkingLevel): 'auto' | 'off' | 'on' | ThinkingLevel {
+  if (level === 'auto') return model && isCustomModel(presetId, model) ? 'auto' : 'off'
   if (level === 'off') return 'off'
   if (isBinaryThinkingModel(presetId, model)) return 'on'
   return clampThinkingLevel(presetId, model, level)
@@ -469,17 +484,11 @@ export function thinkingWireFor(
   const p = presetId ? findProvider(presetId) : undefined
   if (!p) return undefined
   const listed = p.models.find((m) => m.id === model)
-  if (listed) return listed.thinkingWire?.[level]
-  // 未列出的 SKU：先看目录的【条件形态】。Claude 的形态取决于模型属于哪一代
-  // （adaptive 世代发 output_config，旧世代发 budget_tokens），只能按模型名判 ——
-  // 这条判代规则由目录统一下发，正是为了不让每个 app 各写一份（各写一份必然漂：
-  // 上游注释里记着已经漂过一次，手填 opus-4-8 就 400）。
-  const rule = wireIfFor(p, model)
-  if (rule) return rule.wire?.[level]
-  // 条件也不匹配的 Claude SKU 仍然不猜：provider 级回退是旧世代形状，套到新世代
-  // 上每请求 400。不发只是没有思考，发错是根本发不出去。
-  if (p.protocol === 'anthropic') return undefined
-  return p.thinkingWire?.[level]
+  if (level === 'auto') {
+    if (!listed) return undefined
+    return listed.thinkingWire?.off
+  }
+  return resolveWire(p, model)?.[level]
 }
 
 /** 该服务商 + 型号有没有已知的思考线格式 —— 没有就别显示思考控件（点了也不会有任何效果）。 */

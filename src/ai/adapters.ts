@@ -1,6 +1,6 @@
 import { AIError, type AIConfig } from './types'
 import type { ChatMessage } from '../engine/types'
-import { canDisableThinking, proxyWouldServe, thinkingWireFor } from './presets'
+import { canDisableThinking, isCustomModel, proxyWouldServe, thinkingWireFor } from './presets'
 import { isHttpUrl } from '../utils/url'
 
 /**
@@ -20,9 +20,14 @@ export const THINKING_MAX_TOKENS = 16384
  * ⚠ 判据与界面上那句「仍会推理、仍会计费」共用同一个 canDisableThinking：传输层
  * 与界面必须是同一个事实，否则会出现「界面说关了、请求却按思考的额度发」。
  */
+function effectiveThinkingLevel(cfg: AIConfig): NonNullable<AIConfig['thinkingLevel']> {
+  return cfg.thinkingLevel ?? (isCustomModel(cfg.presetId, cfg.model) ? 'auto' : 'off')
+}
+
 function thinkingOn(cfg: AIConfig): boolean {
-  const level = cfg.thinkingLevel ?? 'off'
-  if (level !== 'off') return Boolean(thinkingWireFor(cfg.presetId, cfg.model, level))
+  const level = effectiveThinkingLevel(cfg)
+  if (level === 'auto' && isCustomModel(cfg.presetId, cfg.model)) return true
+  if (level !== 'off' && level !== 'auto') return Boolean(thinkingWireFor(cfg.presetId, cfg.model, level))
   return !canDisableThinking(cfg.presetId, cfg.model)
 }
 
@@ -187,7 +192,7 @@ export async function chatOpenAI(
     // 只接受默认采样值，显式发送会 400；交由各家服务端默认
     // 思考参数逐 SKU 从 provider 目录取；没有条目就一个字段都不发
     // （已知不思考，或这家没有已知形态 —— 两种都不该乱猜）。
-    { model: cfg.model, messages, stream: true, ...(thinkingWireFor(cfg.presetId, cfg.model, cfg.thinkingLevel ?? 'off') ?? {}) },
+    { model: cfg.model, messages, stream: true, ...(thinkingWireFor(cfg.presetId, cfg.model, effectiveThinkingLevel(cfg)) ?? {}) },
     (data) => {
       const obj = parseData(data) as {
         choices?: { delta?: { content?: string } }[]
@@ -230,7 +235,7 @@ export async function chatAnthropic(
       ...(system ? { system } : {}),
       messages: rest,
       stream: true,
-      ...(thinkingWireFor(cfg.presetId, cfg.model, cfg.thinkingLevel ?? 'off') ?? {}),
+      ...(thinkingWireFor(cfg.presetId, cfg.model, effectiveThinkingLevel(cfg)) ?? {}),
     },
     (data) => {
       const obj = parseData(data) as { delta?: { text?: string } } | null
@@ -267,13 +272,16 @@ export async function chatGemini(
       })),
       // 不发送 temperature：Gemini 3.x 官方建议用默认值（调低有回环/降智风险）。
       // 思考档位由目录逐 SKU 给，形态本身就带 generationConfig 这一层。
-      ...(thinkingWireFor(cfg.presetId, cfg.model, cfg.thinkingLevel ?? 'off') ?? {}),
+      ...(thinkingWireFor(cfg.presetId, cfg.model, effectiveThinkingLevel(cfg)) ?? {}),
     },
     (data) => {
       const obj = parseData(data) as {
-        candidates?: { content?: { parts?: { text?: string }[] } }[]
+        candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[]
       } | null
-      const delta = obj?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('')
+      const delta = obj?.candidates?.[0]?.content?.parts
+        ?.filter((p) => p.thought !== true && typeof p.text === 'string')
+        .map((p) => p.text)
+        .join('')
       if (!delta) return false
       text += delta
       onDelta?.(text)

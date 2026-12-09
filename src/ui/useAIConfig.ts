@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { AIConfig, Provider, ThinkingLevel } from '../ai/types'
-import { PRESETS, findPreset, matchPreset, supportsThinking, needsProxy, keyOptional, canDisableThinking, selectableThinkingLevels, isBinaryThinkingModel, thinkingSelectValue, proxyWouldServe, DEFAULT_PROXY } from '../ai/presets'
+import { PRESETS, findPreset, matchPreset, supportsThinking, needsProxy, keyOptional, canDisableThinking, selectableThinkingLevels, isBinaryThinkingModel, thinkingSelectValue, isCustomModel, proxyWouldServe, DEFAULT_PROXY } from '../ai/presets'
 import { isComplete, loadConfig, loadPresetConfig, saveConfig } from '../storage'
 import { isHttpUrl } from '../utils/url'
 
@@ -15,8 +15,11 @@ export function useAIConfig(onChange?: () => void) {
   const [provider, setProvider] = useState<Provider>(saved?.provider ?? initPreset.provider)
   const [baseURL, setBaseURL] = useState(saved?.baseURL ?? initPreset.baseURL)
   const [apiKey, setApiKey] = useState(saved?.apiKey ?? '')
-  const [model, setModel] = useState(saved?.model ?? initPreset.defaultModel ?? initPreset.models[0] ?? '')
-  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>(saved?.thinkingLevel ?? 'off')
+  const initModel = saved?.model ?? initPreset.defaultModel ?? initPreset.models[0] ?? ''
+  const [model, setModel] = useState(initModel)
+  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>(
+    saved?.thinkingLevel ?? (isCustomModel(initId, initModel) ? 'auto' : 'off'),
+  )
   /**
    * 中转拆成【开关 + 地址】两件事，与另外两个项目一致。
    *
@@ -55,14 +58,15 @@ export function useAIConfig(onChange?: () => void) {
     const p = findPreset(id)!
     // key 跟服务商走：切到某服务商时恢复它自己存过的配置；没配过则用预设默认、key 留空（不串用上一家的 key）
     const prev = loadPresetConfig(id)
+    const nextModel = prev?.model ?? p.defaultModel ?? p.models[0] ?? ''
     const next: Fields = {
       presetId: id,
       provider: prev?.provider ?? p.provider,
       baseURL: prev?.baseURL ?? p.baseURL,
       apiKey: prev?.apiKey ?? '',
-      model: prev?.model ?? p.defaultModel ?? p.models[0] ?? '',
-      // 思考档位跟着服务商走：换回某家时恢复它上次的选择，没配过则关闭
-      thinkingLevel: prev?.thinkingLevel ?? 'off',
+      model: nextModel,
+      // 思考档位跟着服务商走：换回某家时恢复它上次的选择，没配过时手填默认 auto、在册默认 off
+      thinkingLevel: prev?.thinkingLevel ?? (isCustomModel(id, nextModel) ? 'auto' : 'off'),
       // 中转同理；没配过的话，直连已坏的那几家默认开
       proxy: prev?.proxy ?? (needsProxy(id) ? DEFAULT_PROXY : ''),
     }
@@ -86,8 +90,11 @@ export function useAIConfig(onChange?: () => void) {
     persist({ presetId, provider, baseURL, apiKey: v, model, thinkingLevel, proxy })
   }
   const changeModel = (v: string) => {
+    const nextIsCustom = isCustomModel(presetId, v)
+    const nextThinking = isCustomModel(presetId, model) !== nextIsCustom ? (nextIsCustom ? 'auto' : 'off') : thinkingLevel
     setModel(v)
-    persist({ presetId, provider, baseURL, apiKey, model: v, thinkingLevel, proxy })
+    if (nextThinking !== thinkingLevel) setThinkingLevel(nextThinking)
+    persist({ presetId, provider, baseURL, apiKey, model: v, thinkingLevel: nextThinking, proxy })
   }
 
   const changeThinkingLevel = (v: ThinkingLevel) => {
@@ -121,6 +128,8 @@ export function useAIConfig(onChange?: () => void) {
     changeModel,
     thinkingLevel,
     changeThinkingLevel,
+    // 当前模型是否为未在册的手填模型（默认 Auto）
+    isCustomModel: isCustomModel(presetId, model),
     // 该服务商+型号有没有已知的思考线格式 —— 没有就别显示控件（点了不会有效果）
     canThink: supportsThinking(presetId, model),
     // 这家的地址才是凭据（本地推理 / 自建网关），界面据此不再把 key 说成必填

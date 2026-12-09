@@ -306,11 +306,27 @@ describe('未列出 SKU 的思考形态', () => {
     expect(supportsThinking('claude', 'claude-opus-5')).toBe(true)
   })
 
-  it('其余协议照常退到 provider 级形态', () => {
+  it('其余协议照常退到 provider 级形态（显式 off 发关闭/最低档，auto 省略）', () => {
+    expect(thinkingWireFor('deepseek', 'my-self-hosted', 'auto')).toBeUndefined()
     expect(thinkingWireFor('deepseek', 'my-self-hosted', 'off')).toEqual({ thinking: { type: 'disabled' } })
+    expect(thinkingWireFor('gemini', 'gemini-whatever', 'auto')).toBeUndefined()
     expect(thinkingWireFor('gemini', 'gemini-whatever', 'off')).toEqual({
       generationConfig: { thinkingConfig: { thinkingLevel: 'low' } },
     })
+  })
+
+  it('MiniMax-M4 与 M3.1 Flash 均不可关闭；手填模型默认 auto 省略且分级规则荣誉生效', () => {
+    for (const m of ['MiniMax-M3.1-Flash', 'MiniMax-M4']) {
+      expect(canDisableThinking('minimax', m)).toBe(false)
+      expect(thinkingWireFor('minimax', m, 'auto')).toEqual({ thinking: { type: 'adaptive' }, reasoning_effort: 'low' })
+      expect(thinkingWireFor('minimax', m, 'high')).toEqual({ thinking: { type: 'adaptive' }, reasoning_effort: 'high' })
+      expect(thinkingSelectValue('minimax', m, 'auto')).toBe('off')
+    }
+    expect(canDisableThinking('minimax', 'MiniMax-M5-preview')).toBe(false)
+    expect(thinkingWireFor('minimax', 'MiniMax-M5-preview', 'auto')).toBeUndefined()
+    expect(thinkingSelectValue('minimax', 'MiniMax-M5-preview', 'auto')).toBe('auto')
+    expect(isBinaryThinkingModel('moonshot', 'kimi-k3-20991231')).toBe(false)
+    expect(isBinaryThinkingModel('moonshot', 'kimi-k2.6-20991231')).toBe(true)
   })
 })
 

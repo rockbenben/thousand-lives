@@ -171,6 +171,18 @@ describe('chatGemini', () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1].body)
     expect(body.systemInstruction).toBeUndefined()
   })
+
+  it('过滤 thought: true 的推理分片，只拼接正文 text', async () => {
+    sse([
+      JSON.stringify({
+        candidates: [{ content: { parts: [{ thought: true, text: 'internal reasoning' }, { text: 'hello' }] } }],
+      }),
+      JSON.stringify({ candidates: [{ content: { parts: [{ thought: true, text: 'more thoughts' }] } }] }),
+      geminiChunk(' world'),
+    ])
+    const text = await chatGemini({ provider: 'gemini', apiKey: 'g', model: 'm' }, messages)
+    expect(text).toBe('hello world')
+  })
 })
 
 describe('CORS 中转', () => {

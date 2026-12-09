@@ -1,6 +1,6 @@
 export type Provider = 'openai' | 'anthropic' | 'gemini'
 
-export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high'
+export type ThinkingLevel = 'auto' | 'off' | 'low' | 'medium' | 'high'
 
 export interface AIConfig {
   provider: Provider
@@ -10,8 +10,8 @@ export interface AIConfig {
   /** 设置页选中的服务商预设，仅用于恢复 UI 状态 */
   presetId?: string
   /**
-   * 思考强度，缺省按 'off'。真正发什么参数由 thinkingWireFor 逐 SKU 决定 ——
-   * 有的厂商没有关闭值，'off' 在那里只能是「最低档」（仍在推理、仍在计费）。
+   * 思考强度：在册模型缺省按 'off'（部分强制思考厂商会落到最低档）；
+   * 手填未收录模型缺省按 'auto'（省略思考参数，跟随服务端默认）。
    */
   thinkingLevel?: ThinkingLevel
   /**
