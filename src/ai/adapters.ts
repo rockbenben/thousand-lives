@@ -1,6 +1,6 @@
 import { AIError, type AIConfig } from './types'
 import type { ChatMessage } from '../engine/types'
-import { canDisableThinking, isCustomModel, proxyWouldServe, thinkingWireFor } from './presets'
+import { canDisableThinking, findPreset, isCustomModel, proxyWouldServe, resolveProviderId, sessionHeaderFor, thinkingWireFor } from './presets'
 import { isHttpUrl } from '../utils/url'
 
 /**
@@ -20,15 +20,28 @@ export const THINKING_MAX_TOKENS = 16384
  * ⚠ 判据与界面上那句「仍会推理、仍会计费」共用同一个 canDisableThinking：传输层
  * 与界面必须是同一个事实，否则会出现「界面说关了、请求却按思考的额度发」。
  */
-function effectiveThinkingLevel(cfg: AIConfig): NonNullable<AIConfig['thinkingLevel']> {
-  return cfg.thinkingLevel ?? (isCustomModel(cfg.presetId, cfg.model) ? 'auto' : 'off')
+function selectedId(cfg: AIConfig) {
+  return resolveProviderId(cfg.provider, cfg.baseURL, cfg.presetId)
+}
+
+function selectedAddress(cfg: AIConfig, fallback: string): string {
+  if (cfg.baseURL?.trim()) return cfg.baseURL.trim()
+  const preset = findPreset(cfg.presetId)
+  return (preset?.provider === cfg.provider ? preset.baseURL : '') || fallback
+}
+
+function thinkingFields(cfg: AIConfig): Record<string, unknown> {
+  const id = selectedId(cfg)
+  const level = cfg.thinkingLevel ?? (isCustomModel(id, cfg.model) ? 'auto' : 'off')
+  return thinkingWireFor(id, cfg.model, level, cfg.baseURL) ?? {}
 }
 
 function thinkingOn(cfg: AIConfig): boolean {
-  const level = effectiveThinkingLevel(cfg)
-  if (level === 'auto' && isCustomModel(cfg.presetId, cfg.model)) return true
-  if (level !== 'off' && level !== 'auto') return Boolean(thinkingWireFor(cfg.presetId, cfg.model, level))
-  return !canDisableThinking(cfg.presetId, cfg.model)
+  const id = selectedId(cfg)
+  const level = cfg.thinkingLevel ?? (isCustomModel(id, cfg.model) ? 'auto' : 'off')
+  if (level === 'auto' && isCustomModel(id, cfg.model)) return true
+  if (Object.keys(thinkingFields(cfg)).length && level !== 'off' && level !== 'auto') return true
+  return !canDisableThinking(id, cfg.model, cfg.baseURL)
 }
 
 export type OnDelta = (textSoFar: string) => void
@@ -60,7 +73,7 @@ function viaProxy(url: string, proxy?: string): string {
  * 还会在他把地址换回官方端点时发现开关自己关了。
  */
 function effectiveProxy(cfg: AIConfig): string | undefined {
-  return proxyWouldServe(cfg.presetId, cfg.baseURL, cfg.proxy) ? cfg.proxy : undefined
+  return proxyWouldServe(selectedId(cfg), cfg.baseURL, cfg.proxy) ? cfg.proxy : undefined
 }
 
 /**
@@ -177,28 +190,44 @@ function splitSystem(messages: ChatMessage[]) {
   }
 }
 
+const newSessionId = (): string =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `sess-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+
 export async function chatOpenAI(
   cfg: AIConfig,
   messages: ChatMessage[],
   onDelta?: OnDelta,
   signal?: AbortSignal,
 ): Promise<string> {
-  const base = (cfg.baseURL || 'https://api.openai.com/v1').replace(/\/+$/, '')
+  const base = selectedAddress(cfg, 'https://api.openai.com/v1').replace(/\/+$/, '').replace(/\/chat\/completions$/i, '')
+  const key = cfg.apiKey.trim()
+  const sessionHeader = sessionHeaderFor(cfg.presetId, base)
+  const acceptsMistralChunks = cfg.presetId === 'mistral' || /^https:\/\/api\.mistral\.ai(?:\/|$)/i.test(base)
   let text = ''
   await postStream(
     viaProxy(`${base}/chat/completions`, effectiveProxy(cfg)),
-    { authorization: `Bearer ${cfg.apiKey}` },
+    {
+      ...(key ? { authorization: `Bearer ${key}` } : {}),
+      ...(sessionHeader ? { [sessionHeader]: cfg.sessionId?.trim() || newSessionId() } : {}),
+    },
     // 不发送 temperature：前端无温度设置项，且部分新推理模型（GPT-5.x 等）
     // 只接受默认采样值，显式发送会 400；交由各家服务端默认
     // 思考参数逐 SKU 从 provider 目录取；没有条目就一个字段都不发
     // （已知不思考，或这家没有已知形态 —— 两种都不该乱猜）。
-    { model: cfg.model, messages, stream: true, ...(thinkingWireFor(cfg.presetId, cfg.model, effectiveThinkingLevel(cfg)) ?? {}) },
+    { model: cfg.model, messages, stream: true, ...thinkingFields(cfg) },
     (data) => {
       const obj = parseData(data) as {
-        choices?: { delta?: { content?: string } }[]
+        choices?: { delta?: { content?: unknown } }[]
       } | null
-      const delta = obj?.choices?.[0]?.delta?.content
-      if (typeof delta !== 'string' || !delta) return false
+      const content = obj?.choices?.[0]?.delta?.content
+      // Mistral can place the first answer fragment alongside the last thinking chunk.
+      // Only emit top-level text chunks; never descend into the thinking trace.
+      const delta = typeof content === 'string' ? content : acceptsMistralChunks && Array.isArray(content)
+        ? content.map((chunk) => chunk?.type === 'text' && typeof chunk.text === 'string' ? chunk.text : '').join('')
+        : ''
+      if (!delta) return false
       text += delta
       onDelta?.(text)
       return true
@@ -215,7 +244,7 @@ export async function chatAnthropic(
   onDelta?: OnDelta,
   signal?: AbortSignal,
 ): Promise<string> {
-  const base = (cfg.baseURL || 'https://api.anthropic.com').replace(/\/+$/, '')
+  const base = selectedAddress(cfg, 'https://api.anthropic.com').replace(/\/+$/, '').replace(/\/v1(?:\/messages)?$/, '')
   const { system, rest } = splitSystem(messages)
   let text = ''
   await postStream(
@@ -235,7 +264,7 @@ export async function chatAnthropic(
       ...(system ? { system } : {}),
       messages: rest,
       stream: true,
-      ...(thinkingWireFor(cfg.presetId, cfg.model, effectiveThinkingLevel(cfg)) ?? {}),
+      ...thinkingFields(cfg),
     },
     (data) => {
       const obj = parseData(data) as { delta?: { text?: string } } | null
@@ -257,7 +286,7 @@ export async function chatGemini(
   onDelta?: OnDelta,
   signal?: AbortSignal,
 ): Promise<string> {
-  const base = (cfg.baseURL || 'https://generativelanguage.googleapis.com').replace(/\/+$/, '')
+  const base = selectedAddress(cfg, 'https://generativelanguage.googleapis.com').replace(/\/+$/, '').replace(/\/v1beta\/models$/, '')
   const { system, rest } = splitSystem(messages)
   let text = ''
   await postStream(
@@ -272,7 +301,7 @@ export async function chatGemini(
       })),
       // 不发送 temperature：Gemini 3.x 官方建议用默认值（调低有回环/降智风险）。
       // 思考档位由目录逐 SKU 给，形态本身就带 generationConfig 这一层。
-      ...(thinkingWireFor(cfg.presetId, cfg.model, effectiveThinkingLevel(cfg)) ?? {}),
+      ...thinkingFields(cfg),
     },
     (data) => {
       const obj = parseData(data) as {

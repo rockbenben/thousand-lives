@@ -14,6 +14,7 @@ import type { ChatMessage } from '../engine/types'
 const msgs: ChatMessage[] = [{ role: 'user', content: 'HI' }]
 const OWN = 'https://my-relay.example.workers.dev'
 const GATEWAY = 'https://my-gateway.example.com/v1'
+  const actualGateway = (path: string) => (path === '/v1/messages' ? GATEWAY.replace(/\/v1$/, '') : GATEWAY) + path
 
 describe('内置中转只在官方地址上生效（三条传输路径逐一）', () => {
   const fetchMock = vi.fn()
@@ -71,13 +72,13 @@ describe('内置中转只在官方地址上生效（三条传输路径逐一）'
       stubStream(c.data)
       await c.run({ provider: preset!.provider, presetId: preset!.id, baseURL: GATEWAY, apiKey: 'k', model: 'x', proxy: DEFAULT_PROXY } as AIConfig)
       expect(sentUrl()).not.toContain(DEFAULT_PROXY)
-      expect(sentUrl().startsWith(`${GATEWAY}${c.path}`), `中转没被跳过（实际 URL: ${sentUrl()}）`).toBe(true)
+      expect(sentUrl().startsWith(actualGateway(c.path)), `中转没被跳过（实际 URL: ${sentUrl()}）`).toBe(true)
     })
 
     it(`${c.name}: 自建网关 + 用户自己的中转 → 照发（那台归他所有）`, async () => {
       stubStream(c.data)
       await c.run({ provider: preset!.provider, presetId: preset!.id, baseURL: GATEWAY, apiKey: 'k', model: 'x', proxy: OWN } as AIConfig)
-      expect(sentUrl()).toBe(`${OWN}/${GATEWAY}${c.path}`)
+      expect(sentUrl()).toBe(OWN + '/' + actualGateway(c.path))
     })
 
     it(`${c.name}: 被挡下时不改写 cfg.proxy —— 那是用户的意图，不是这一跳的事实`, async () => {
@@ -87,6 +88,22 @@ describe('内置中转只在官方地址上生效（三条传输路径逐一）'
       expect(cfg.proxy, '静默改写存档等于把用户没做的事替他做了').toBe(DEFAULT_PROXY)
     })
   }
+
+  it.each(['https://api.anthropic.com', 'https://api.anthropic.com/v1', 'https://api.anthropic.com/v1/messages'])(
+    'retains built-in relay and verified native thinking for saved Claude base %s',
+    async (baseURL) => {
+      stubStream(JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'ok' } }))
+      await chatAnthropic({
+        provider: 'anthropic', presetId: 'claude', baseURL, apiKey: 'k',
+        model: 'claude-sonnet-5-5', thinkingLevel: 'high', proxy: DEFAULT_PROXY,
+      }, msgs)
+      expect(sentUrl()).toBe(DEFAULT_PROXY + '/https://api.anthropic.com/v1/messages')
+      const init = (vi.mocked(fetch).mock.calls[0] ?? [])[1]
+      expect(JSON.parse(init?.body as string)).toMatchObject({
+        thinking: { type: 'adaptive' }, output_config: { effort: 'high' },
+      })
+    },
+  )
 
   it('「地址才是凭据」那一家：它的任何地址都不发给内置中转', async () => {
     const id = PRESETS.map((p) => p.id).find(keyOptional)

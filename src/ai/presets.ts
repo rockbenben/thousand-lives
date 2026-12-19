@@ -1,5 +1,5 @@
 import type { Provider, ThinkingLevel } from './types'
-import { findProvider, PROVIDER_CATALOG, type CatalogProvider } from './providerCatalog.generated'
+import { catalogBaseUrl, catalogThinkingPayloadEquals, findCatalogEndpointMatch, findCatalogProviderByEndpoint, findCatalogThinkingPolicy, findProvider, PROVIDER_CATALOG } from './providerCatalog.generated'
 
 /** 下拉里的分组。目录只分 llm / aggregator 两类，国内/国外的区分是本 app 加的 —— 中文用户按这个找服务商更快。 */
 export type PresetGroup = 'china' | 'international' | 'aggregator' | 'custom'
@@ -230,6 +230,17 @@ export function keyOptional(presetId: string | undefined): boolean {
   return presetId ? findProvider(presetId)?.keyOptional === true : false
 }
 
+/**
+ * 查某个预设或自定义地址是否要求必传会话头（如 OpenCode Go 的 x-opencode-session）。
+ */
+export function sessionHeaderFor(presetId?: string, baseURL?: string): string | undefined {
+  if (presetId) {
+    const h = findProvider(presetId)?.sessionHeader
+    if (h) return h
+  }
+  return baseURL ? findCatalogProviderByEndpoint(baseURL, 'openai')?.sessionHeader : undefined
+}
+
 /** 空 = 用内置那台；把内置地址【写明白】也还是内置（那是输入框的提示语，照着填最常见）。 */
 export function isBuiltinProxy(proxy: string | undefined): boolean {
   const t = proxy?.trim().replace(/\/+$/, '')
@@ -262,10 +273,8 @@ export function proxyWouldServe(presetId: string | undefined, baseURL: string | 
   if (keyOptional(presetId)) return false
   const preset = presetId ? findPreset(presetId) : undefined
   if (!preset) return false
-  const norm = (u: string): string => u.trim().replace(/\/+$/, '')
-  const official = [preset.baseURL, ...(preset.endpoints ?? []).map((e) => e.url)].map(norm)
-  const target = norm(baseURL ?? '')
-  return target === '' || official.includes(target)
+  if (!baseURL?.trim()) return true
+  return officialEndpointFor(preset, baseURL) !== undefined
 }
 
 /**
@@ -305,94 +314,51 @@ export function isCustomModel(presetId: string | undefined, model: string): bool
   return !p.models.some((m) => m.id === trimmed)
 }
 
-function resolveWire(p: CatalogProvider, model?: string) {
-  const trimmed = model?.trim() ?? ''
-  const listed = trimmed ? p.models.find((m) => m.id === trimmed) : undefined
-  if (listed) return listed.thinkingWire
-  const rule = trimmed ? wireIfFor(p, trimmed) : undefined
-  if (rule) return rule.wire
-  return p.protocol === 'anthropic' ? undefined : p.thinkingWire
+function scopeBase(baseURL: string | undefined, protocol: string) {
+  if (!baseURL?.trim()) return baseURL
+  const base = catalogBaseUrl(baseURL)
+  if (!base) return baseURL
+  if (protocol === 'anthropic') return base.endsWith('/v1') ? base : base + '/v1'
+  if (protocol === 'gemini') return base.replace(/\/v1beta\/models$/, '')
+  return baseURL
 }
 
-/** 选「关」时这个型号是不是【真的不思考】。 */
-export function canDisableThinking(presetId: string | undefined, model?: string): boolean {
-  const p = presetId ? findProvider(presetId) : undefined
-  if (!p) return true // 目录里没有的本地条目按「能关」处理
-  if (model === undefined) return p.canDisableThinking !== false
-  if (!supportsThinking(presetId, model)) return true // 压根不思考，无所谓关不关
-  const off = thinkingWireFor(presetId, model, 'off')
-  // 有关闭形态：形态本身说了算 —— 是「明确的关」还是「发最低档」
-  if (off) return isRealOff(off)
-  // ponytail: 没有关闭形态 = 关闭态什么都不发，这既可能是「服务端默认就关」
-  // （claude-haiku-4-5），也可能是「关不掉」（claude-fable-5）—— 目录当前不区分。
-  // 从严算作还在思考：多留一点 max_tokens、界面多一句提醒，都不伤人；反过来说成
-  // 「关闭更省」而账单照跑才是真坑。等目录下发 alwaysOnThinking 之类再收紧。
-  return false
+function policy(id: string | undefined, model?: string, baseURL?: string) {
+  const p = id ? findProvider(id) : undefined
+  return p && model ? findCatalogThinkingPolicy(p, model.trim(), scopeBase(baseURL, p.protocol)) : undefined
 }
 
-/** 我们能存能发的三档（ThinkingLevel 只有 auto/off + 这三档）。 */
+export function canDisableThinking(id: string | undefined, model?: string, baseURL?: string): boolean {
+  if (!model) return (id ? findProvider(id)?.canDisableThinking : undefined) !== false
+  const wire = policy(id, model, baseURL)?.thinkingWire
+  return !wire || (!!wire.off && isRealOff(wire.off))
+}
+
 const LEVELS = ['low', 'medium', 'high'] as const
 
-/**
- * 该型号真有的思考档位 —— 下拉只能给这些。
- *
- * 目录逐型号下发（thinkingLevels = 厂商没有关闭值、effortLevels = 关得掉但档位受限），
- * 厂商的 supported 集合逐型号不同：Kimi K3 与 GLM-5.3 只收 low/high，其余收全三档。
- * 摆一个它不收的档不是 400，而是被钳到更低的一档 ⇒ 用户拨的档与实际跑的档不是一档
- * （界面上写着「中」，线上跑的是 low）。
- * 目录没声明 = 没收窄 = 三档全给。
- */
-export function selectableThinkingLevels(presetId: string | undefined, model?: string): ThinkingLevel[] {
-  const p = presetId ? findProvider(presetId) : undefined
-  const sku = p && model ? p.models.find((m) => m.id === model) : undefined
-  const table = sku?.effortLevels ?? sku?.thinkingLevels
-  if (!table?.length) return [...LEVELS]
-  // minimal 不在里面：那是厂商最低档（目录里只当「最关」用），我们存不下也发不出。
-  return LEVELS.filter((l) => table.includes(l))
+export function selectableThinkingLevels(id: string | undefined, model?: string, baseURL?: string): ThinkingLevel[] {
+  const wire = policy(id, model, baseURL)?.thinkingWire
+  return wire ? LEVELS.filter(l => Boolean(wire[l]) && !catalogThinkingPayloadEquals(wire[l], wire.off)) : []
 }
 
-/**
- * 把存的档位钳到该型号真有的档位 —— **显示的必须等于线上真发的那一档**。
- *
- * 换型号后存的值可能落在新型号的集合之外（Kimi K3 没有 medium：存的 medium 落到
- * low，线上也发 low）⇒ 界面要显示钳后的值，不是存的那个。
- * 'auto' / 'off' 不钳。
- */
-export function clampThinkingLevel(presetId: string | undefined, model: string | undefined, level: ThinkingLevel): ThinkingLevel {
-  if (level === 'auto' || level === 'off' || !model) return level
-  const levels = selectableThinkingLevels(presetId, model)
-  if (levels.includes(level)) return level
-  const idx = LEVELS.indexOf(level as (typeof LEVELS)[number])
-  const lower = levels.filter((l) => LEVELS.indexOf(l as (typeof LEVELS)[number]) <= idx)
-  return lower.length ? lower[lower.length - 1] : levels[0]
+export function clampThinkingLevel(id: string | undefined, model: string | undefined, level: ThinkingLevel, baseURL?: string): ThinkingLevel {
+  if (level === 'off' || level === 'auto' || !model) return level
+  const wire = policy(id, model, baseURL)?.thinkingWire
+  if (wire?.on || wire?.[level]) return level
+  return isCustomModel(id, model) ? 'auto' : 'off'
 }
 
-/**
- * 这一支是不是【二元】—— 线上三档发出去的 body 完全相同 ⇒ 档位是摆设。
- *
- * 判据直接看目录给的形态（包含手填型号命中的 thinkingWireIf 规则）：
- * low/medium/high 三槽一样 ⇒ 分不了档。
- */
-export function isBinaryThinkingModel(presetId: string | undefined, model?: string): boolean {
-  const p = presetId ? findProvider(presetId) : undefined
-  if (!p) return false
-  const wire = resolveWire(p, model)
-  if (!wire) return false
-  const slots = (['low', 'medium', 'high'] as const).map((l) => JSON.stringify(wire[l] ?? null))
-  return slots[0] === slots[1] && slots[1] === slots[2]
+export function isBinaryThinkingModel(id: string | undefined, model?: string, baseURL?: string): boolean {
+  return Boolean(policy(id, model, baseURL)?.thinkingWire?.on)
 }
 
-/**
- * 下拉显示的那一档。
- *
- * 'on' 是【显示用】的值（二元型号只有一个「开」）；'auto' 仅对手填模型保留，
- * 存量 'auto' 落到在册模型时归一成 'off'。
- */
-export function thinkingSelectValue(presetId: string | undefined, model: string | undefined, level: ThinkingLevel): 'auto' | 'off' | 'on' | ThinkingLevel {
-  if (level === 'auto') return model && isCustomModel(presetId, model) ? 'auto' : 'off'
+export function thinkingSelectValue(id: string | undefined, model: string | undefined, level: ThinkingLevel, baseURL?: string): 'auto' | 'off' | 'on' | ThinkingLevel {
+  if (level === 'auto') return model && isCustomModel(id, model) ? 'auto' : 'off'
   if (level === 'off') return 'off'
-  if (isBinaryThinkingModel(presetId, model)) return 'on'
-  return clampThinkingLevel(presetId, model, level)
+  const wire = policy(id, model, baseURL)?.thinkingWire
+  if (wire?.on) return 'on'
+  if (wire?.[level] && catalogThinkingPayloadEquals(wire[level], wire.off)) return 'off'
+  return clampThinkingLevel(id, model, level, baseURL)
 }
 
 export const PRESETS: ProviderPreset[] = [
@@ -444,62 +410,49 @@ export function modelOptionsFor(preset: ProviderPreset) {
   })
 }
 
-/** 链接跟着正在使用的地址走，独立端点优先用自己的文档。 */
+/** Relay and official links require an exact declared primary or compatibility endpoint.
+ * Thought-only regional workspace scopes do not imply that the public CORS Worker allows that host. */
+function officialEndpointFor(preset: ProviderPreset, baseURL: string) {
+  const target = scopeBase(baseURL, preset.provider)
+  const match = target ? findCatalogEndpointMatch(target, preset.provider) : undefined
+  return match?.provider.key === preset.id ? match.endpoint : undefined
+}
+
+/** Links follow the actual endpoint, including explicitly stored old official addresses. */
 export function presetResourcesFor(preset: ProviderPreset, baseURL: string) {
   const url = baseURL.trim().replace(/\/+$/, '')
   if (!url) return undefined
-  const endpoint = preset.endpoints?.find((entry) => entry.url === url)
-  if (!endpoint && url !== preset.baseURL) return undefined
-  return { docs: endpoint?.docs ?? preset.docs, apiKeyUrl: preset.apiKeyUrl }
+  const endpoint = preset.id === 'llm' ? preset.endpoints?.find(entry => entry.url === url) : officialEndpointFor(preset, url)
+  if (!endpoint) return undefined
+  return { docs: endpoint.docs ?? preset.docs, apiKeyUrl: preset.apiKeyUrl }
 }
 
-/**
- * 未列出的 SKU 命中的【条件形态】规则（目前只有 Claude 有，按模型名判代）。
- *
- * ⚠ 取【首个】匹配，不是任意一个：规则之间会互相包含 —— 官方标 Always on 的那几支
- * 同属新世代，正则是新世代那条的子集，形态却差在关闭档（它们连 disabled 都回 400，
- * 所以那条规则没有 off 键）。目录已按「窄的在前」排好，照顺序取第一条即可。
- */
-function wireIfFor(p: CatalogProvider, model: string) {
-  return p.thinkingWireIf?.find((r) => new RegExp(r.pattern).test(model))
-}
-
-/**
- * 该服务商 + 型号在某个档位下要往请求体里合并的字段；没有则返回 undefined
- * （= 一个思考参数都不发）。
- *
- * 逐 SKU 取：同一家的形态可以不同（Kimi K3 收顶层 reasoning_effort，
- * K2.x 收 thinking:{type}）。用户手填的未列出型号能力未知，退到 provider 级形态。
- *
- * ⚠ 目录只给 OpenAI 兼容协议那批的形态。Claude 与 Gemini 我们走的是各自的原生
- * 接口（/v1/messages、:streamGenerateContent），形态不同且目录不带 —— 所以这两家
- * 拿不到条目，思考控件也不该显示（见 supportsThinking）。
- */
-
+/** Unknown and mis-scoped endpoints receive no vendor thinking fields. */
 export function thinkingWireFor(
-  presetId: string | undefined,
-  model: string,
-  level: ThinkingLevel,
+  id: string | undefined, model: string, level: ThinkingLevel, baseURL?: string,
 ): Record<string, unknown> | undefined {
-  const p = presetId ? findProvider(presetId) : undefined
-  if (!p) return undefined
-  const listed = p.models.find((m) => m.id === model)
-  if (level === 'auto') {
-    if (!listed) return undefined
-    return listed.thinkingWire?.off
-  }
-  return resolveWire(p, model)?.[level]
+  const wire = policy(id, model, baseURL)?.thinkingWire
+  if (!wire) return undefined
+  const listed = !isCustomModel(id, model)
+  if (level === 'off') return wire.off
+  if (level === 'auto') return listed ? wire.off : undefined
+  return wire.on ?? wire[level] ?? (listed ? wire.off : undefined)
 }
 
-/** 该服务商 + 型号有没有已知的思考线格式 —— 没有就别显示思考控件（点了也不会有任何效果）。 */
-export function supportsThinking(presetId: string | undefined, model: string): boolean {
-  const p = presetId ? findProvider(presetId) : undefined
-  if (!p) return false
-  const listed = p.models.find((m) => m.id === model)
-  if (listed) return Boolean(listed.thinkingWire)
-  // 与 thinkingWireFor 同一条判断：先看条件形态，再是「未列出的 Claude SKU 不猜」
-  if (wireIfFor(p, model)) return true
-  return p.protocol !== 'anthropic' && Boolean(p.thinkingWire)
+export function supportsThinking(id: string | undefined, model: string, baseURL?: string): boolean {
+  return Boolean(policy(id, model, baseURL)?.thinkingWire)
+}
+
+export function providerForStoredEndpoint(provider: Provider, baseURL?: string): string | undefined {
+  const target = scopeBase(baseURL, provider)
+  const p = target && findCatalogProviderByEndpoint(target, provider)
+  return p && findPreset(p.key) ? p.key : undefined
+}
+
+/** Honor a valid stored preset first; an old or absent ID can recover via the exact official URL. */
+export function resolveProviderId(provider: Provider, baseURL?: string, presetId?: string): string | undefined {
+  const known = presetId ? findProvider(presetId) : undefined
+  return known?.protocol === provider ? known.key : providerForStoredEndpoint(provider, baseURL)
 }
 
 // 从已保存的配置反推预设（优先 presetId，其次按 provider+baseURL 精确匹配，最后同协议兜底）
@@ -509,8 +462,7 @@ export function matchPreset(
   presetId?: string,
 ): ProviderPreset {
   return (
-    findPreset(presetId) ??
-    PRESETS.find((p) => p.provider === provider && p.baseURL === baseURL) ??
+    findPreset(resolveProviderId(provider, baseURL, presetId)) ??
     (provider === 'openai'
       ? findPreset('llm')!
       : PRESETS.find((p) => p.provider === provider)!)

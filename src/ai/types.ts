@@ -24,6 +24,8 @@ export interface AIConfig {
    * 转发不留存，但"经过"这件事本身是真的 —— 在意的话自建一个（见 README）。
    */
   proxy?: string
+  /** 必传会话头的稳定会话 ID（缺省时由适配器按调用自动生成）。 */
+  sessionId?: string
 }
 
 export class AIError extends Error {

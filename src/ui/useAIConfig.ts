@@ -131,18 +131,18 @@ export function useAIConfig(onChange?: () => void) {
     // 当前模型是否为未在册的手填模型（默认 Auto）
     isCustomModel: isCustomModel(presetId, model),
     // 该服务商+型号有没有已知的思考线格式 —— 没有就别显示控件（点了不会有效果）
-    canThink: supportsThinking(presetId, model),
+    canThink: supportsThinking(presetId, model, baseURL),
     // 这家的地址才是凭据（本地推理 / 自建网关），界面据此不再把 key 说成必填
     keyOptional: keyOptional(presetId),
     // 这个型号有没有「关闭」这一档 —— 没有的话最低档仍在推理、仍在计费，界面不能写「关闭」
-    canDisableThinking: canDisableThinking(presetId, model),
+    canDisableThinking: canDisableThinking(presetId, model, baseURL),
     // 该型号真有的档（目录逐型号下发）—— 摆一个它不收的档，线上会被钳到更低的一档，
     // 界面上写着「中」而实际跑的是 low
-    thinkingLevels: selectableThinkingLevels(presetId, model),
+    thinkingLevels: selectableThinkingLevels(presetId, model, baseURL),
     // 二元型号（线上三档同一份 body）只给一个「开」—— 摆低/中/高是骗人
-    thinkingBinary: isBinaryThinkingModel(presetId, model),
+    thinkingBinary: isBinaryThinkingModel(presetId, model, baseURL),
     // 显示的必须是【钳到该型号真有的那一档】—— 存的 medium 在 Kimi K3 上实际是 low
-    thinkingLevelValue: thinkingSelectValue(presetId, model, thinkingLevel),
+    thinkingLevelValue: thinkingSelectValue(presetId, model, thinkingLevel, baseURL),
     proxyOn,
     proxyAddr,
     changeProxyOn,

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { chatOpenAI, chatAnthropic, chatGemini, THINKING_MAX_TOKENS } from './adapters'
 import { AIError, type AIConfig } from './types'
+import { loadConfig } from '../storage'
 import type { ChatMessage } from '../engine/types'
 
 const messages: ChatMessage[] = [
@@ -36,6 +37,46 @@ const anthropicChunk = (s: string) =>
   JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text: s } })
 const geminiChunk = (s: string) =>
   JSON.stringify({ candidates: [{ content: { parts: [{ text: s }] } }] })
+
+describe('OpenRouter Gemini model pass-through', () => {
+  it.each([
+    ['google/gemini-helium', 'off', { effort: 'minimal' }],
+    ['google/gemini-helium', 'low', { effort: 'low' }],
+    ['google/gemini-4-hydrogen', undefined, undefined],
+  ] as const)('sends %s unchanged at %s', async (model, thinkingLevel, reasoning) => {
+    sse([openaiChunk('ok'), '[DONE]'])
+    await chatOpenAI({
+      provider: 'openai', presetId: 'openrouter', baseURL: 'https://openrouter.ai/api/v1',
+      apiKey: 'test-key', model, thinkingLevel,
+    }, messages)
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(body.model).toBe(model)
+    expect(body.reasoning).toEqual(reasoning)
+  })
+})
+
+describe('Mistral thinking stream', () => {
+  const privateThought = { type: 'thinking', text: 'must not leak', thinking: [{ type: 'text', text: 'private' }] }
+  const cfg: AIConfig = {
+    provider: 'openai', baseURL: 'https://api.mistral.ai/v1', apiKey: 'test-key', model: 'mistral-small-latest',
+  }
+  const content = (value: unknown) => JSON.stringify({ choices: [{ delta: { content: value } }] })
+
+  it('keeps the first answer fragment in the mixed handoff and never emits reasoning', async () => {
+    sse([content([privateThought]), content([privateThought, { type: 'text', text: 'First' }]), content(' rest'), '[DONE]'])
+    const seen: string[] = []
+    expect(await chatOpenAI(cfg, messages, (text) => seen.push(text))).toBe('First rest')
+    expect(seen).toEqual(['First', 'First rest'])
+  })
+
+  it('accepts text-only chunk arrays in Mistral streams, leaving other providers unchanged', async () => {
+    const parts = content([{ type: 'text', text: 'Whole' }])
+    sse([parts, '[DONE]'])
+    expect(await chatOpenAI(cfg, messages)).toBe('Whole')
+    sse([parts, '[DONE]'])
+    await expect(chatOpenAI({ ...cfg, baseURL: 'https://api.mistral.ai.example/v1' }, messages)).rejects.toBeInstanceOf(AIError)
+  })
+})
 
 describe('chatOpenAI', () => {
   it('流式拼接增量，onDelta 收到累计文本，请求体带 stream', async () => {
@@ -77,6 +118,56 @@ describe('chatOpenAI', () => {
     await expect(
       chatOpenAI({ provider: 'openai', apiKey: 'k', model: 'm' }, messages),
     ).rejects.toThrow('没有文本内容')
+  })
+
+  it('apiKey 为空时不带 authorization 头（本机/免密钥服务）', async () => {
+    sse([openaiChunk('ok'), '[DONE]'])
+    await chatOpenAI(
+      { provider: 'openai', baseURL: 'http://127.0.0.1:11434/v1', apiKey: '   ', model: 'qwen' },
+      messages,
+    )
+    expect(fetchMock.mock.calls[0][1].headers.authorization).toBeUndefined()
+  })
+
+  it('OpenCode Go 请求自动带 x-opencode-session，保留显式 sessionId 并对其余服务省略', async () => {
+    sse([openaiChunk('ok'), '[DONE]'])
+    await chatOpenAI(
+      { provider: 'openai', presetId: 'opencodeGo', baseURL: 'https://opencode.ai/zen/go/v1', apiKey: 'sk-go', model: 'mimo-v2.6-flash' },
+      messages,
+    )
+    const firstSess = fetchMock.mock.calls[0][1].headers['x-opencode-session']
+    expect(firstSess).toBeTruthy()
+
+    sse([openaiChunk('ok'), '[DONE]'])
+    await chatOpenAI(
+      { provider: 'openai', baseURL: 'https://opencode.ai/zen/go/v1', apiKey: 'sk-go', model: 'mimo-v2.6-flash' },
+      messages,
+    )
+    const secondSess = fetchMock.mock.calls[1][1].headers['x-opencode-session']
+    expect(secondSess).toBeTruthy()
+    expect(firstSess).not.toBe(secondSess)
+
+    sse([openaiChunk('ok'), '[DONE]'])
+    await chatOpenAI(
+      { provider: 'openai', baseURL: 'https://opencode.ai/zen/go/v1', apiKey: 'sk-go', model: 'mimo-v2.6-flash', sessionId: 'sess-explicit-1' },
+      messages,
+    )
+    expect(fetchMock.mock.calls[2][1].headers['x-opencode-session']).toBe('sess-explicit-1')
+
+    sse([openaiChunk('ok'), '[DONE]'])
+    await chatOpenAI(
+      { provider: 'openai', presetId: 'opencodeZen', baseURL: 'https://opencode.ai/zen/v1', apiKey: 'sk-zen', model: 'mimo-v2.6-flash' },
+      messages,
+    )
+    expect(fetchMock.mock.calls[3][1].headers['x-opencode-session']).toBeUndefined()
+
+    sse([openaiChunk('ok'), '[DONE]'])
+    await chatOpenAI(
+      { provider: 'openai', baseURL: 'https://opencode.ai/zen/go/v1/chat/completions', apiKey: 'sk-go', model: 'mimo-v2.6-flash' },
+      messages,
+    )
+    expect(fetchMock.mock.calls[4][0]).toBe('https://opencode.ai/zen/go/v1/chat/completions')
+    expect(fetchMock.mock.calls[4][1].headers['x-opencode-session']).toBeTruthy()
   })
 })
 
@@ -120,11 +211,12 @@ describe('chatAnthropic', () => {
   it('关不掉思考的型号即使选了关，也要按开思考的额度留 max_tokens', async () => {
     sse([anthropicChunk('ok')])
     await chatAnthropic(
-      { provider: 'anthropic', apiKey: 'k', model: 'claude-fable-5', presetId: 'claude', thinkingLevel: 'off' },
+      { provider: 'anthropic', apiKey: 'k', model: 'claude-fable-5-2', presetId: 'claude', thinkingLevel: 'off' },
       messages,
     )
     const body = JSON.parse(fetchMock.mock.calls[0][1].body)
-    expect(body.thinking, 'Fable 5 收到关闭值会 400').toBeUndefined()
+    expect(body.thinking).toEqual({ type: 'adaptive' })
+    expect(body.output_config).toEqual({ effort: 'low' })
     expect(body.max_tokens).toBe(THINKING_MAX_TOKENS)
   })
 
@@ -316,5 +408,50 @@ describe('空闲超时', () => {
     await vi.advanceTimersByTimeAsync(180_001)
     await p
     expect(cancelled).toBe(true)
+  })
+})
+
+describe('Provider 历史请求兼容', () => {
+  it('旧配置保留 presetId 但省略地址时，用本厂商当前地址而非 OpenAI', async () => {
+    sse([openaiChunk('ok'), '[DONE]'])
+    await chatOpenAI({ provider: 'openai', presetId: 'grok', apiKey: 'mock', model: 'grok-4.7', thinkingLevel: 'off' }, messages)
+    const [url, req] = fetchMock.mock.calls[0]
+    expect(url).toBe('https://api.grok.com/v1/chat/completions')
+    expect(JSON.parse(req.body)).toMatchObject({ model: 'grok-4.7', reasoning_effort: 'low' })
+  })
+
+  it('旧 Grok 地址无预设 ID 仍能在中转中保持原端点及请求参数', async () => {
+    sse([openaiChunk('ok'), '[DONE]'])
+    const legacy = { provider: 'openai', baseURL: 'https://api.x.ai/v1', apiKey: 'mock', model: 'grok-4.6', thinkingLevel: 'medium', proxy: 'https://cors.api2026.workers.dev' }
+    const stored = JSON.stringify(legacy)
+    vi.stubGlobal('localStorage', { getItem: () => stored })
+    expect(loadConfig()).toEqual(legacy)
+    await chatOpenAI(loadConfig()!, messages)
+    const [url, req] = fetchMock.mock.calls[0]
+    expect(url).toBe('https://cors.api2026.workers.dev/https://api.x.ai/v1/chat/completions')
+    expect(JSON.parse(req.body)).toMatchObject({ model: 'grok-4.6', reasoning_effort: 'medium' })
+  })
+
+  it('未知历史预设 ID 按精确 /zen 地址恢复，但不改写历史选择', async () => {
+    sse([openaiChunk('ok'), '[DONE]'])
+    const old = { provider: 'openai', presetId: 'opencode', baseURL: 'https://opencode.ai/zen/v1',
+      proxy: 'https://cors.api2026.workers.dev', apiKey: 'mock', model: 'deepseek-v4.1-flash', thinkingLevel: 'high' } as const
+    await chatOpenAI(old, messages)
+    const [url, req] = fetchMock.mock.calls[0]
+    expect(url).toBe('https://cors.api2026.workers.dev/https://opencode.ai/zen/v1/chat/completions')
+    expect(JSON.parse(req.body)).toHaveProperty('reasoning_effort', 'high')
+    expect(old.presetId).toBe('opencode')
+  })
+
+  it('保存的旧档位仍能打开二元模型；错地址不注入字段也不送中转', async () => {
+    const cfg = { provider: 'openai', presetId: 'alibaba', apiKey: 'mock', model: 'qwen3.8-flash', thinkingLevel: 'medium', proxy: 'https://cors.api2026.workers.dev' } as const
+    sse([openaiChunk('ok'), '[DONE]'])
+    await chatOpenAI({ ...cfg, baseURL: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1' }, messages)
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toHaveProperty('enable_thinking', true)
+    sse([openaiChunk('ok'), '[DONE]'])
+    await chatOpenAI({ ...cfg, baseURL: 'https://my-gateway.example/v1' }, messages)
+    const [url, req] = fetchMock.mock.calls[1]
+    expect(url).toBe('https://my-gateway.example/v1/chat/completions')
+    expect(JSON.parse(req.body)).not.toHaveProperty('enable_thinking')
   })
 })
