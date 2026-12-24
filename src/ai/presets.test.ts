@@ -201,3 +201,11 @@ describe('内置中转只转发官方地址（proxyWouldServe）', () => {
     expect(proxyWouldServe(official!.id, GATEWAY, `${DEFAULT_PROXY}/`)).toBe(false)
   })
 })
+
+import { PROVIDER_CATALOG } from './providerCatalog.generated'
+
+it('uses the selected endpoint credentials rather than the default region', () => {
+  const provider = PROVIDER_CATALOG.find(p => p.endpoints.some(e => e.apiKeyUrl))!
+  const endpoint = provider.endpoints.find(e => e.apiKeyUrl)!
+  expect(presetResourcesFor(findPreset(provider.key)!, endpoint.baseUrl)).toEqual({ docs: endpoint.docs ?? provider.docs, apiKeyUrl: endpoint.apiKeyUrl })
+})

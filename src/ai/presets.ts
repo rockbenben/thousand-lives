@@ -32,7 +32,7 @@ export interface ProviderPreset {
   /** 默认服务地址；空字符串表示需用户自填（仅自定义项） */
   baseURL: string
   /** 可选的备用地址（多区域 / 多计费模式），进 Base URL 的下拉建议 */
-  endpoints?: { label: string; url: string; docs?: string }[]
+  endpoints?: { label: string; url: string; docs?: string; apiKeyUrl?: string }[]
   /** 推荐模型。**顺序是目录声明的展示契约**（如 zen 两家按输入价升序、claude 按官方在售对应），消费方不得重排；模型输入框支持搜索与自定义 */
   models: string[]
   /**
@@ -159,7 +159,8 @@ const PICKED: Record<string, Pick> = {
   openai: { group: 'international' },
   claude: { group: 'international', label: 'Anthropic Claude' },
   gemini: { group: 'international', label: 'Google Gemini' },
-  qwen: { group: 'china', label: '通义千问 Qwen' },
+  qwenPlatform: { group: 'china', label: '千问 AI 平台' },
+  bailian: { group: 'aggregator', label: '阿里云百炼' },
   moonshot: { group: 'china', label: 'Kimi（月之暗面）' },
   doubao: { group: 'china', label: '豆包（火山引擎）' },
   mimo: { group: 'china', label: '小米 MiMo' },
@@ -176,7 +177,7 @@ const PICKED: Record<string, Pick> = {
   // 抛错，整个启动就挂了。产品名 2026-11 由 Zen 改成 Console（显示名走目录 label，
   // 已跟着改），key 不动 —— 它是按服务商分存 API key 的存档键。
   opencodeZen: { group: 'aggregator' },
-  tokenhub: { group: 'china', label: 'TokenHub（腾讯）' },
+  tokenhub: { group: 'aggregator', label: 'TokenHub（腾讯）' },
   groq: { group: 'aggregator' },
   cerebras: { group: 'aggregator' },
   siliconflow: { group: 'aggregator', label: '硅基流动 SiliconFlow' },
@@ -424,7 +425,7 @@ export function presetResourcesFor(preset: ProviderPreset, baseURL: string) {
   if (!url) return undefined
   const endpoint = preset.id === 'llm' ? preset.endpoints?.find(entry => entry.url === url) : officialEndpointFor(preset, url)
   if (!endpoint) return undefined
-  return { docs: endpoint.docs ?? preset.docs, apiKeyUrl: preset.apiKeyUrl }
+  return { docs: endpoint.docs ?? preset.docs, apiKeyUrl: endpoint.apiKeyUrl ?? preset.apiKeyUrl }
 }
 
 /** Unknown and mis-scoped endpoints receive no vendor thinking fields. */
