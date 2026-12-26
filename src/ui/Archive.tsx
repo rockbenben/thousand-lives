@@ -1,5 +1,5 @@
 import { cssVars } from '../utils/cssVars'
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { msg } from './messages'
 import { loadCollection } from '../collection'
 import {
@@ -31,7 +31,8 @@ interface EndingDetail {
 }
 
 
-type Tab = 'saves' | 'achievements' | 'gallery'
+const TABS = ['saves', 'achievements', 'gallery'] as const
+type Tab = (typeof TABS)[number]
 
 export function Archive({
   onBack,
@@ -41,6 +42,24 @@ export function Archive({
   onLoadGame: (g: SaveGame) => void
 }) {
   const [tab, setTab] = useState<Tab>('saves')
+  const tabIdPrefix = useId()
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const selectTab = (next: Tab, focus = false) => {
+    setTab(next)
+    const btn = tabRefs.current[TABS.indexOf(next)]
+    if (focus) btn?.focus()
+    btn?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+  const onTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    let nextIdx = idx
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % TABS.length
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + TABS.length) % TABS.length
+    else if (e.key === 'Home') nextIdx = 0
+    else if (e.key === 'End') nextIdx = TABS.length - 1
+    else return
+    e.preventDefault()
+    selectTab(TABS[nextIdx], true)
+  }
   const [slots, setSlots] = useState<SaveSlot[]>(listSlots)
   const [saveError, setSaveError] = useState('')
   const [detail, setDetail] = useState<EndingDetail | null>(null)
@@ -130,23 +149,47 @@ export function Archive({
       <h2 className="archive-title">命书阁</h2>
       <p className="archive-sub">存档 · 成就 · 结局图鉴</p>
 
-      <div className="archive-tabs">
-        <button className={tab === 'saves' ? 'active' : ''} onClick={() => setTab('saves')}>
+      <div className="archive-tabs" role="tablist" aria-label="命书阁分类">
+        <button
+          type="button"
+          role="tab"
+          id={`${tabIdPrefix}-saves`}
+          ref={(el) => { tabRefs.current[0] = el }}
+          aria-selected={tab === 'saves'}
+          tabIndex={tab === 'saves' ? 0 : -1}
+          onClick={() => selectTab('saves')}
+          onKeyDown={(e) => onTabKeyDown(e, 0)}
+        >
           存档<span className="tab-num">{slots.length}</span>
         </button>
         <button
-          className={tab === 'achievements' ? 'active' : ''}
-          onClick={() => setTab('achievements')}
+          type="button"
+          role="tab"
+          id={`${tabIdPrefix}-achievements`}
+          ref={(el) => { tabRefs.current[1] = el }}
+          aria-selected={tab === 'achievements'}
+          tabIndex={tab === 'achievements' ? 0 : -1}
+          onClick={() => selectTab('achievements')}
+          onKeyDown={(e) => onTabKeyDown(e, 1)}
         >
           成就<span className="tab-num">{unlocked}/{achievements.length}</span>
         </button>
-        <button className={tab === 'gallery' ? 'active' : ''} onClick={() => setTab('gallery')}>
+        <button
+          type="button"
+          role="tab"
+          id={`${tabIdPrefix}-gallery`}
+          ref={(el) => { tabRefs.current[2] = el }}
+          aria-selected={tab === 'gallery'}
+          tabIndex={tab === 'gallery' ? 0 : -1}
+          onClick={() => selectTab('gallery')}
+          onKeyDown={(e) => onTabKeyDown(e, 2)}
+        >
           结局图鉴<span className="tab-num">{endingsSeen}/{endingsTotal}</span>
         </button>
       </div>
 
       {tab === 'saves' && (
-        <section className="saves">
+        <section className="saves" role="tabpanel" aria-labelledby={`${tabIdPrefix}-saves`}>
           <div className="saves-head">
             <span className="saves-title">命途存档</span>
             <button className="ghost" onClick={() => saveFileRef.current?.click()}>
@@ -202,7 +245,7 @@ export function Archive({
       )}
 
       {tab === 'achievements' && (
-        <section className="achievements">
+        <section className="achievements" role="tabpanel" aria-labelledby={`${tabIdPrefix}-achievements`}>
           {ACH_GROUP_ORDER.map((g) => {
             const items = achievements.filter((a) => a.group === g)
             if (!items.length) return null
@@ -226,7 +269,7 @@ export function Archive({
       )}
 
       {tab === 'gallery' && (
-        <section className="gallery">
+        <section className="gallery" role="tabpanel" aria-labelledby={`${tabIdPrefix}-gallery`}>
           {entries.map(({ scenario: sc, tones, seen }) => {
             const got = seen.length
             const pct = tones.length ? Math.round((got / tones.length) * 100) : 0

@@ -83,7 +83,8 @@
   --select: var(--gold);
   --select-bright: var(--gold-bright);
   --select-bg: var(--gold-a10);
-  font-size: 16px;
+  color-scheme: dark;
+  accent-color: var(--gold);
   /* 正文字号档位（玩家可调，仅缩放阅读类文字，不动布局）；默认 1=中 */
   --font-scale: 1;
 
@@ -296,11 +297,15 @@ label { display: block; margin: 14px 0; color: var(--paper-dim); font-size: 0.9r
 @keyframes pulse { 50% { opacity: 0.35; } }
 .row { display: flex; gap: var(--sp-sm); align-items: center; margin-top: var(--sp-sm); flex-wrap: wrap; }
 
-::-webkit-scrollbar { width: 8px; }
-::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 4px; }
-::-webkit-scrollbar-track { background: transparent; }
-/* Firefox：scrollbar-color 可继承，根上设一次即全站生效 */
+/* 标准滚动条色（Firefox / Chrome 121+ / Safari 26.2+）：根上设一次即全站继承 */
 html { scrollbar-color: var(--line-strong) transparent; }
+/* 旧版 WebKit/Blink 回退：隔离在 @supports not 内，避免与标准 scrollbar-color 冲突 */
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+}
+::selection { background: var(--gold-a28); color: var(--paper); }
 
 @keyframes fadeUp {
   from { opacity: 0; transform: translateY(14px); }
@@ -603,6 +608,7 @@ html { scrollbar-color: var(--line-strong) transparent; }
 }
 .colophon-rule::after {
   content: "❖";
+  content: "❖" / "";
   position: absolute;
   top: 50%; left: 50%;
   transform: translate(-50%, -50%);
@@ -735,12 +741,17 @@ html { scrollbar-color: var(--line-strong) transparent; }
 .has-cover .scenario-title { text-shadow: 0 1px 8px var(--shade-a80); }
 .has-cover .scenario-intro { color: var(--paper-dim); text-shadow: 0 1px 6px var(--shade-a90); }
 .has-cover:hover .card-cover { opacity: 0.95; transform: scale(1.05); }
-.scenario-card:nth-child(1) { animation-delay: 0.15s; }
-.scenario-card:nth-child(2) { animation-delay: 0.22s; }
-.scenario-card:nth-child(3) { animation-delay: 0.29s; }
-.scenario-card:nth-child(4) { animation-delay: 0.36s; }
-.scenario-card:nth-child(5) { animation-delay: 0.43s; }
-.scenario-card:nth-child(n+6) { animation-delay: 0.5s; }
+@supports (animation-delay: calc(sibling-index() * 0.1s)) {
+  .scenario-card { animation-delay: min(0.5s, calc(0.08s + sibling-index() * 0.07s)); }
+}
+@supports not (animation-delay: calc(sibling-index() * 0.1s)) {
+  .scenario-card:nth-child(1) { animation-delay: 0.15s; }
+  .scenario-card:nth-child(2) { animation-delay: 0.22s; }
+  .scenario-card:nth-child(3) { animation-delay: 0.29s; }
+  .scenario-card:nth-child(4) { animation-delay: 0.36s; }
+  .scenario-card:nth-child(5) { animation-delay: 0.43s; }
+  .scenario-card:nth-child(n+6) { animation-delay: 0.5s; }
+}
 /* 内框线（金色描边，如卦牌） */
 .scenario-card::before {
   content: '';
@@ -827,7 +838,7 @@ html { scrollbar-color: var(--line-strong) transparent; }
 .saves { margin-top: var(--sp-xl); text-align: left; animation: fadeUp 0.6s 0.5s ease-out both; }
 .saves-head { display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: var(--sp-xs); }
 .saves-title { color: var(--gold); letter-spacing: 0.2em; font-size: 0.95rem; }
-.saves-title::before { content: '✦ '; color: var(--gold); opacity: 0.65; }
+.saves-title::before { content: '✦ '; content: '✦ ' / ''; color: var(--gold); opacity: 0.65; }
 /* 存档空状态 = 行动邀请：虚线封卡 + 朱砂「启」印 + 去开一段人生，而非一行灰字 */
 .saves-invite {
   display: flex; flex-direction: column; align-items: center; gap: 14px;
@@ -981,6 +992,11 @@ html { scrollbar-color: var(--line-strong) transparent; }
    每剧本一壁，结局排作鎏金边的微卡；未历者为朱砂封印剪影，已历者绽为配图绘卷 */
 .gallery { margin-top: 20px; text-align: left; animation: fadeUp 0.6s 0.55s ease-out both; }
 .gal-scene { margin-bottom: 26px; }
+/* 首屏以下的图鉴分组延后布局与绘制，配合预估高度防止滚动条跳动 */
+.gal-scene:nth-child(n+3) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 360px;
+}
 .gal-scene-head { display: flex; align-items: center; gap: 13px; margin: 0 0 var(--sp-sm); }
 .gal-scene-name {
   display: flex; align-items: baseline; gap: var(--sp-xs); white-space: nowrap;
@@ -1084,26 +1100,27 @@ html { scrollbar-color: var(--line-strong) transparent; }
 }
 .archive-tabs {
   display: flex; gap: var(--sp-xs); justify-content: center;
-  border-bottom: 1px solid var(--line); margin-bottom: var(--sp-xs); flex-wrap: wrap;
+  border-bottom: 1px solid var(--line); margin-bottom: var(--sp-xs);
+  flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
 }
-/* 窄屏：三个标签换行后第三个孤零零占一整行、白吃 60px 高。
-   改成不换行的横向滚动条，标签始终并排一行 */
+.archive-tabs::-webkit-scrollbar { display: none; }
+/* 窄屏：标签始终单行横滚，贴左对齐便于左右滑扫 */
 @media (max-width: 430px) {
   .archive-tabs {
-    flex-wrap: nowrap; justify-content: flex-start;
-    overflow-x: auto; scrollbar-width: none; gap: 2px;
+    justify-content: flex-start;
+    gap: 2px;
   }
-  .archive-tabs::-webkit-scrollbar { display: none; }
-  .archive-tabs button { padding: 10px var(--sp-sm) var(--sp-sm); white-space: nowrap; flex: 0 0 auto; }
+  .archive-tabs [role='tab'] { padding: 10px var(--sp-sm) var(--sp-sm); }
 }
-.archive-tabs button {
+.archive-tabs [role='tab'] {
+  flex: 0 0 auto; white-space: nowrap;
   background: none; border: none; border-bottom: 2px solid transparent;
   padding: 10px 18px var(--sp-sm); color: var(--muted); letter-spacing: 0.12em;
   font-size: 0.98rem;
   transition: color var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out);
 }
-.archive-tabs button:hover { color: var(--paper); border-bottom-color: var(--gold-a32); }
-.archive-tabs button.active { color: var(--gold-bright); border-bottom-color: var(--gold); text-shadow: 0 0 12px var(--gold-a40); }
+.archive-tabs [role='tab']:hover { color: var(--paper); border-bottom-color: var(--gold-a32); }
+.archive-tabs [role='tab'][aria-selected='true'] { color: var(--gold-bright); border-bottom-color: var(--gold); text-shadow: 0 0 12px var(--gold-a40); }
 .archive-tabs .tab-num {
   margin-left: 7px; font-size: 0.74rem; color: var(--gold);
   font-variant-numeric: tabular-nums; opacity: 0.85;
@@ -1261,8 +1278,8 @@ html { scrollbar-color: var(--line-strong) transparent; }
   min-height: 24px;
 }
 .hidden-providers-toggle > summary::-webkit-details-marker { display: none; }
-.hidden-providers-toggle > summary::before { content: '▸ '; font-size: 0.75em; }
-.hidden-providers-toggle[open] > summary::before { content: '▾ '; }
+.hidden-providers-toggle > summary::before { content: '▸ '; content: '▸ ' / ''; font-size: 0.75em; }
+.hidden-providers-toggle[open] > summary::before { content: '▾ '; content: '▾ ' / ''; }
 .hidden-providers-toggle > summary:hover { color: var(--paper-dim); }
 .hidden-providers-body { display: flex; flex-direction: column; gap: 6px; margin-top: var(--sp-xs); }
 .hidden-providers-body .hint { color: var(--cinnabar); margin: 0; }
@@ -1428,8 +1445,8 @@ a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
   font-size: 0.8rem; color: var(--muted); letter-spacing: 0.2em;
 }
 .memory > summary::-webkit-details-marker { display: none; }
-.memory > summary::before { content: '▸'; letter-spacing: 0; }
-.memory[open] > summary::before { content: '▾'; }
+.memory > summary::before { content: '▸'; content: '▸' / ''; letter-spacing: 0; }
+.memory[open] > summary::before { content: '▾'; content: '▾' / ''; }
 .memory-count {
   letter-spacing: 0; font-size: 0.72rem; color: var(--cinnabar-bright);
   border: 1px solid var(--cinnabar-a50); border-radius: var(--r-xl); padding: 0 7px;
@@ -1442,7 +1459,7 @@ a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
   font-size: 0.82rem; color: var(--paper-dim); line-height: 1.5;
   padding-left: 14px; position: relative;
 }
-.memory-list li::before { content: '·'; position: absolute; left: 4px; color: var(--cinnabar); }
+.memory-list li::before { content: '·'; content: '·' / ''; position: absolute; left: 4px; color: var(--cinnabar); }
 
 /* 命数刚变过：数字本身亮一下就复原。不外挂浮标——属性行会换行，浮标会压到上一行 */
 .vn-vital-val.bump-up { animation: bumpUp 1.8s ease-out both; }
@@ -1460,7 +1477,7 @@ a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
 
 .narrative { margin: 0 0 var(--sp-xs); white-space: pre-wrap; text-indent: 2em; font-size: calc(17px * var(--font-scale)); }
 .picked { color: var(--paper-dim); font-size: 0.9rem; margin: 0; }
-.picked::before { content: '▸ '; color: var(--cinnabar); }
+.picked::before { content: '▸ '; content: '▸ ' / ''; color: var(--cinnabar); }
 /* 选择后他人的即时反馈：金线引出，营造代入与爽感 */
 .reaction {
   margin: 6px 0 0;
@@ -1524,10 +1541,15 @@ a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
   transition: background var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out),
     transform var(--dur-2) var(--ease-out), box-shadow var(--dur-3) var(--ease-out);
 }
-.choice:nth-child(2) { animation-delay: 0.07s; }
-.choice:nth-child(3) { animation-delay: 0.14s; }
-.choice:nth-child(4) { animation-delay: 0.21s; }
-.choice:nth-child(n+5) { animation-delay: 0.28s; }
+@supports (animation-delay: calc(sibling-index() * 0.1s)) {
+  .choice { animation-delay: min(0.28s, calc((sibling-index() - 1) * 0.07s)); }
+}
+@supports not (animation-delay: calc(sibling-index() * 0.1s)) {
+  .choice:nth-child(2) { animation-delay: 0.07s; }
+  .choice:nth-child(3) { animation-delay: 0.14s; }
+  .choice:nth-child(4) { animation-delay: 0.21s; }
+  .choice:nth-child(n+5) { animation-delay: 0.28s; }
+}
 .choice::before {
   content: '';
   position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
@@ -1548,6 +1570,7 @@ a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
 }
 .choice-text::before {
   content: '◇';
+  content: '◇' / '';
   display: inline-block;
   margin-right: 9px;
   color: var(--gold-a45);
@@ -1565,7 +1588,7 @@ a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
   font-size: calc(0.82rem * var(--font-scale)); line-height: 1.6; letter-spacing: 0.02em;
   font-weight: 500; font-variant-numeric: tabular-nums;
 }
-.fx::before { content: '·'; opacity: 0.7; }
+.fx::before { content: '·'; content: '·' / ''; opacity: 0.7; }
 .fx.up { color: var(--jade); }
 .fx.down { color: var(--cinnabar-bright); }
 
@@ -1573,6 +1596,7 @@ a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
 .choices.key-moment { position: relative; }
 .choices.key-moment::before {
   content: '☰  落 子 问 命  ☷';
+  content: '☰  落 子 问 命  ☷' / '落子问命';
   display: block;
   text-align: center;
   font-size: 0.72rem;
@@ -1590,6 +1614,7 @@ a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
 
 /* ── 结局揭晓:命运之卡(旋转入场,轻触翻开) ── */
 .ending-gate {
+  width: 100%;
   min-height: calc(100vh - 80px);
   min-height: calc(100dvh - 80px); /* 移动端地址栏收展时仍居中 */
   display: flex;
@@ -1597,16 +1622,24 @@ a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
   align-items: center;
   justify-content: center;
   gap: 26px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: inherit;
   cursor: pointer;
   perspective: 1400px;
   animation: fadeUp 0.5s ease-out both;
 }
+.ending-gate:hover:not(:disabled) { border-color: transparent; }
+.ending-gate:active:not(:disabled) { transform: none; }
 .fate-card {
+  display: block;
   width: min(384px, 84vw);
   aspect-ratio: 3 / 4;
   transform-style: preserve-3d;
 }
 .fate-card-inner {
+  display: block;
   position: relative;
   width: 100%;
   height: 100%;
@@ -1662,6 +1695,7 @@ a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
   box-shadow: 0 0 0 1px var(--shade-a35) inset, 0 2px 14px var(--cinnabar-a50);
 }
 .fate-tone {
+  display: block;
   margin: 0;
   font-family: var(--font-display);
   font-size: clamp(1.5rem, 6vw, 2.1rem);
@@ -1670,10 +1704,12 @@ a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
   text-shadow: 0 2px 18px var(--shade-a90), 0 0 26px var(--cinnabar-a35);
 }
 .fate-sub {
+  display: block;
   margin: var(--sp-sm) 0 0; font-size: 0.8rem; letter-spacing: 0.12em;
   color: var(--paper-dim); text-shadow: 0 1px 6px var(--shade-a90);
 }
 .fate-hint {
+  display: block;
   color: var(--gold); letter-spacing: 0.3em; text-indent: 0.3em; font-size: 0.9rem;
   animation: pulse 1.8s ease-in-out infinite;
 }
@@ -1708,6 +1744,11 @@ a.ext:hover { color: var(--cinnabar-bright); text-decoration: underline; }
   border: 1px solid var(--line); border-radius: 6px;
   background: var(--ink-8);
   animation: fadeUp 0.4s ease-out both;
+}
+/* 折叠线以下的长局留影卡片延后渲染 */
+.memoir-card:nth-child(n+6) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 320px;
 }
 /* 关键节点（命运抉择）在回顾里高亮：鎏金边 + 微晕 */
 .memoir-card.key {
@@ -1841,6 +1882,7 @@ button.lightbox-close {
 }
 .custom-input {
   font: inherit; width: 100%; resize: vertical;
+  field-sizing: content; min-block-size: 3lh; max-block-size: 10lh;
   color: var(--paper); background: var(--ink-9);
   border: 1px solid var(--line); border-radius: 6px; padding: var(--sp-xs) 10px;
 }
@@ -1948,6 +1990,10 @@ button.lightbox-close {
   cursor: zoom-in;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
+@supports (animation-delay: calc(sibling-index() * 0.1s)) {
+  /* 首项为 .ach-unlock-label，徽章从第 2 个兄弟节点起按 0.18s 错峰落印 */
+  .ach-unlock-chip { animation-delay: calc(1s + (sibling-index() - 2) * 0.18s); }
+}
 .ach-unlock-chip:hover {
   border-color: var(--gold-bright);
   box-shadow: 0 0 22px var(--gold-a35);
@@ -1998,8 +2044,8 @@ span.ach-unlock-chip { padding: var(--sp-xxs) 15px; cursor: default; }
 .summary-card-fold > summary:hover { color: var(--gold-bright); }
 .summary-card-fold > summary::-webkit-details-marker { display: none; }
 .summary-card-fold[open] > summary { color: var(--gold); }
-.summary-card-fold > summary::after { content: ' ▾'; }
-.summary-card-fold[open] > summary::after { content: ' ▴'; }
+.summary-card-fold > summary::after { content: ' ▾'; content: ' ▾' / ''; }
+.summary-card-fold[open] > summary::after { content: ' ▴'; content: ' ▴' / ''; }
 .summary-card-fold .summary-card { margin-top: var(--sp-xs); }
 .summary-card {
   text-align: left;
@@ -2039,7 +2085,7 @@ span.ach-unlock-chip { padding: var(--sp-xxs) 15px; cursor: default; }
   content: ''; position: absolute; inset: 5px; pointer-events: none;
   border: 1px solid var(--gold-a14); border-radius: var(--r-sm);
 }
-.panel > h3::before { content: '◈ '; color: var(--gold); opacity: 0.62; font-size: 0.9em; }
+.panel > h3::before { content: '◈ '; content: '◈ ' / ''; color: var(--gold); opacity: 0.62; font-size: 0.9em; }
 
 /* 模式 / 开局身份卡：悬浮微抬；选中即钤一枚朱砂角印「择」，如落子定身。
    卡片本体走金色（与同页目标 chip 同一套「选中」语言），朱砂只留给角印这一笔，
@@ -2111,8 +2157,8 @@ span.ach-unlock-chip { padding: var(--sp-xxs) 15px; cursor: default; }
 }
 
 /* 命书阁当前页签缀一枚鎏金小印 */
-.archive-tabs button.active::after {
-  content: '◈'; display: block; margin-top: -1px;
+.archive-tabs [role='tab'][aria-selected='true']::after {
+  content: '◈'; content: '◈' / ''; display: block; margin-top: -1px;
   font-size: 0.5rem; text-align: center; color: var(--gold); opacity: 0.8;
 }
 
@@ -2383,12 +2429,30 @@ input[type='range']:focus:not(:focus-visible) { outline: none; }
 }
 .vn-zoom:hover { color: var(--gold-bright); border-color: var(--gold); }
 .vn-ambition { margin: 0 0 10px; }
+@property --vn-fade-top {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
 .vn-body {
   flex: 1; min-height: 0; overflow-y: auto; padding: 18px var(--sp-xxs) 0 0;
-  /* 顶缘渐隐 mask：滚到半行也不再硬切（审计 U-09/M-01）。18px 顶内距让渐隐带
-     落在留白里——否则停在顶端时首行上半截被永久渐隐（mask 带与内距同值，改一处要改两处） */
+  /* 顶缘渐隐 mask：不支持 scroll-driven 时的静态回退（18px 顶内距让渐隐带落在留白里） */
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
   mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
+}
+@supports (animation-timeline: scroll()) {
+  .vn-body {
+    padding-top: 0;
+    scroll-padding-top: 20px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--vn-fade-top));
+    mask-image: linear-gradient(to bottom, transparent 0, #000 var(--vn-fade-top));
+    animation: vnFadeTop linear both;
+    animation-timeline: scroll(self block);
+    animation-range: 0 24px;
+  }
+}
+@keyframes vnFadeTop {
+  to { --vn-fade-top: 20px; }
 }
 /* 选项区固定于面板底、不随卷文共滚（U-09）：卷文在上方自滚，选项多时限高内滚。
    横向留 3px 余量：选项悬停要右移 2px（.choice:hover 的 translateX），而本容器声明了
@@ -2462,7 +2526,7 @@ input[type='range']:focus:not(:focus-visible) { outline: none; }
 }
 
 @media (max-width: 600px) {
-  :root { font-size: 15px; }
+  body { font-size: 0.9375rem; }
   .play { height: calc(100dvh - 40px); }
   .logo { font-size: 3.4rem; }
   .seal { right: -1.1em; }

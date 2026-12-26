@@ -133,13 +133,13 @@ export function Home({
               className={`scenario-card ${cover ? 'has-cover' : ''}`}
               onClick={() => onSelect(sc)}
             >
-              {/* 用 <img loading="lazy"> 而不是 CSS 背景图：背景图没有懒加载这回事，
-                  十张封面会在首屏一次性全下（实测 1.38 MB），而首屏只看得见三张 */}
+              {/* 首行（前 3 张）封面立即可见不懒加载，首张提权以优化 LCP；折叠线以下再懒加载 */}
               {cover && (
                 <img
                   className="card-cover"
                   src={cardArt}
-                  loading="lazy"
+                  loading={i < 3 ? undefined : 'lazy'}
+                  fetchPriority={i === 0 ? 'high' : undefined}
                   decoding="async"
                   alt=""
                   aria-hidden="true"

@@ -141,7 +141,7 @@ export function AIConfigFields({ cfg }: { cfg: ReturnType<typeof useAIConfig> })
               {cfg.proxyRequired && <span className="req">必须开</span>}
             </span>
             <label className="inline-toggle">
-              <input type="checkbox" checked={cfg.proxyOn} onChange={(e) => cfg.changeProxyOn(e.target.checked)} />
+              <input type="checkbox" role="switch" checked={cfg.proxyOn} onChange={(e) => cfg.changeProxyOn(e.target.checked)} />
               <span>{cfg.proxyOn ? '已开启' : '直连'}</span>
             </label>
           </span>
@@ -186,7 +186,7 @@ export function AIConfigFields({ cfg }: { cfg: ReturnType<typeof useAIConfig> })
         <summary>{showCodingPlans ? '高级选项 · 已显示套餐节点' : '高级选项'}</summary>
         <div className="hidden-providers-body">
           <label className="inline-toggle">
-            <input type="checkbox" checked={showCodingPlans} onChange={(e) => setShowCodingPlans(e.target.checked)} />
+            <input type="checkbox" role="switch" checked={showCodingPlans} onChange={(e) => setShowCodingPlans(e.target.checked)} />
             <span>显示订阅套餐节点</span>
           </label>
           <span className="hint">

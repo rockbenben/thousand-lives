@@ -133,39 +133,29 @@ export function EndingScreen({
   // 揭晓前先以一张「命运之卡」呈现，轻触翻开方见此生结局——仪式感与绚丽收束
   if (!revealed) {
     return (
-      <div className="ending-gate" onClick={() => setRevealed(true)}>
-        <div
-          className="fate-card"
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault()
-              setRevealed(true)
-            }
-          }}
-        >
-          <div className="fate-card-inner">
+      <button type="button" className="ending-gate" onClick={() => setRevealed(true)}>
+        <span className="fate-card">
+          <span className="fate-card-inner">
             {cardArt && (
-              <div
+              <span
                 className="fate-card-art"
                 /* inline-style-ok: 装饰绑定 */
                 style={{ backgroundImage: `url(${cardArt})` }}
                 aria-hidden="true"
               />
             )}
-            <div className="fate-card-veil" aria-hidden="true" />
+            <span className="fate-card-veil" aria-hidden="true" />
             <span className="fate-card-corner tl" aria-hidden="true">✦</span>
             <span className="fate-card-corner br" aria-hidden="true">✦</span>
-            <div className="fate-card-face">
+            <span className="fate-card-face">
               <span className="fate-seal" aria-hidden="true">終</span>
-              <h2 className="fate-tone">{ending.tone}</h2>
-              <p className="fate-sub">第 {state.history.length} {scenario.turnUnit} · {scenario.title}</p>
-            </div>
-          </div>
-        </div>
-        <p className="fate-hint">轻触，揭晓此生结局</p>
-      </div>
+              <span className="fate-tone">{ending.tone}</span>
+              <span className="fate-sub">第 {state.history.length} {scenario.turnUnit} · {scenario.title}</span>
+            </span>
+          </span>
+        </span>
+        <span className="fate-hint">轻触，揭晓此生结局</span>
+      </button>
     )
   }
 
